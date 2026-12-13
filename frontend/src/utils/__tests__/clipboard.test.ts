@@ -90,5 +90,37 @@ describe('copyToClipboard', () => {
 
       expect(await copyToClipboard('x')).toBe(false)
     })
+
+    it('mounts the textarea inside the anchor dialog, selects the text and restores focus', async () => {
+      setClipboard(undefined)
+      setSecureContext(false)
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      const button = document.createElement('button')
+      dialog.append(button)
+      document.body.append(dialog)
+      button.focus()
+
+      let copiedFrom: Element | null = null
+      let selected = ''
+      document.execCommand = vi.fn(() => {
+        const textarea = dialog.querySelector('textarea')
+        copiedFrom = textarea?.parentElement ?? null
+        if (textarea) {
+          selected = textarea.value.slice(
+            textarea.selectionStart ?? 0,
+            textarea.selectionEnd ?? 0,
+          )
+        }
+        return true
+      })
+
+      expect(await copyToClipboard('192.168.1.100', button)).toBe(true)
+
+      expect(copiedFrom).toBe(dialog)
+      expect(selected).toBe('192.168.1.100')
+      expect(button).toHaveFocus()
+      expect(dialog.querySelector('textarea')).toBeNull()
+    })
   })
 })

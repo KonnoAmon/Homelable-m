@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { InventoryDeviceModal, type InventoryEntry } from '../InventoryDeviceModal'
 
 function makeDevice(overrides: Partial<InventoryEntry> = {}): InventoryEntry {
@@ -160,6 +160,51 @@ describe('InventoryDeviceModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(onIgnore).toHaveBeenCalledWith(device)
     expect(onClose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('InventoryDeviceModal — copy over plain HTTP', () => {
+  const ORIGINAL_CLIPBOARD = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const ORIGINAL_SECURE = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
+  const ORIGINAL_EXEC_COMMAND = document.execCommand
+
+  afterEach(() => {
+    if (ORIGINAL_CLIPBOARD) Object.defineProperty(navigator, 'clipboard', ORIGINAL_CLIPBOARD)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+    if (ORIGINAL_SECURE) Object.defineProperty(window, 'isSecureContext', ORIGINAL_SECURE)
+    else Reflect.deleteProperty(window, 'isSecureContext')
+    document.execCommand = ORIGINAL_EXEC_COMMAND
+  })
+
+  it('copies the IP with the textarea fallback when navigator.clipboard is unavailable', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true, writable: true })
+    Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true, writable: true })
+    let copiedText = ''
+    let copiedDialog: Element | null = null
+    const execCommand = vi.fn(() => {
+      const textarea = document.querySelector('textarea')
+      copiedText = textarea instanceof HTMLTextAreaElement ? textarea.value : ''
+      // The fallback must stay inside the dialog: nesting makes the rest of the page inert.
+      copiedDialog = textarea?.closest('[role="dialog"]') ?? null
+      return true
+    })
+    document.execCommand = execCommand
+
+    render(
+      <InventoryDeviceModal device={makeDevice()} onClose={vi.fn()} onApprove={vi.fn()} onHide={vi.fn()} onIgnore={vi.fn()} />
+    )
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeDefined())
+    const copyButton = screen.getByRole('button', { name: 'Copy IP' })
+    // Base UI may move focus after the dialog opens; emulate a user-focused trigger.
+    copyButton.focus()
+    fireEvent.click(copyButton)
+
+    await waitFor(() => expect(execCommand).toHaveBeenCalledWith('copy'))
+    expect(copiedText).toBe('192.168.1.100')
+    expect(copiedDialog).toBe(screen.getByRole('dialog'))
+    expect(document.querySelector('textarea')).toBeNull()
+    // Focus stays in the dialog even where the click did not focus the button.
+    expect(copyButton).toHaveFocus()
   })
 })
 

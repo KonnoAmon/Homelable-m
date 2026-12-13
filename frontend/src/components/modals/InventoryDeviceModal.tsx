@@ -59,6 +59,7 @@ import { DEVICE_TYPE_GROUPS } from '@/utils/nodeTypeGroups'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import { countPorts } from '@/utils/portSpec'
 import { serviceToForm, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
+import { copyToClipboard } from '@/utils/clipboard'
 import { type CheckMethod, type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
 import { getLocale, useLocale } from '@/lib/locale'
 import { inventoryEditMessages } from '@/i18n/inventoryEdit'
@@ -159,21 +160,21 @@ function CopyButton({ label, value }: { label: string; value: string }) {
   const locale = useLocale()
   const t = inventoryEditMessages[locale]
   const [copied, setCopied] = useState(false)
-  const copy = () => {
-    // `clipboard` is absent outside a secure context (and in jsdom), so the
-    // promise itself is optional, not just the API.
-    const written = navigator.clipboard?.writeText(value)
-    if (!written) return
-    written
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1200)
-      })
-      .catch(() => toast.error(t.copyFailed))
+  const copy = async (anchor: HTMLElement) => {
+    // `anchor` must be read synchronously from the event: React clears
+    // `currentTarget` once the handler returns. Over plain HTTP the helper
+    // mounts its textarea inside this button's dialog.
+    const ok = await copyToClipboard(value, anchor)
+    if (!ok) {
+      toast.error(t.copyFailed)
+      return
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1200)
   }
   return (
     <button
-      onClick={copy}
+      onClick={(event) => { void copy(event.currentTarget) }}
       aria-label={t.copyLabel(label)}
       className="ml-auto shrink-0 text-muted-foreground/50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-primary transition-opacity cursor-pointer"
     >
