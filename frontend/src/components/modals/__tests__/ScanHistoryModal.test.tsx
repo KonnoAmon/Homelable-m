@@ -10,6 +10,7 @@ vi.mock('@/stores/canvasStore', () => ({
 vi.mock('@/api/client', () => ({
   scanApi: {
     runs: vi.fn().mockResolvedValue({ data: [] }),
+    run: vi.fn(),
     stop: vi.fn(),
   },
 }))
@@ -119,6 +120,7 @@ describe('ScanHistoryModal', () => {
     vi.mocked(toast.error).mockReset()
     vi.mocked(toast.warning).mockReset()
     vi.mocked(scanApi.stop).mockReset()
+    vi.mocked(scanApi.run).mockReset()
     vi.mocked(scanApi.runs).mockResolvedValue({ data: [] } as never)
   })
 
@@ -393,5 +395,77 @@ describe('ScanHistoryModal', () => {
     expect(await screen.findByText('Scan complete')).toBeDefined()
     expect(screen.getByText('Skipped: 4 hosts')).toBeDefined()
     expect(screen.getByText('Timed out / skipped (1)')).toBeDefined()
+  })
+
+  it('offers device details only for IP and single-device runs', async () => {
+    const doneWithDetails = {
+      ...DONE_RUN,
+      progress: {
+        stage: 'done',
+        range_index: 1,
+        range_count: 1,
+        range: '192.168.1.0/24',
+        completed: 3,
+        total: 3,
+        active: [],
+        timed_out: [],
+        host_timeout_seconds: 300,
+        detail_count: 3,
+      },
+    }
+    const zigbeeWithDetails = {
+      ...ZIGBEE_RUN,
+      id: 'run-zigbee-details',
+      progress: { ...doneWithDetails.progress, detail_count: 4 },
+    }
+    vi.mocked(scanApi.runs).mockResolvedValue({
+      data: [doneWithDetails, zigbeeWithDetails],
+    } as never)
+    renderModal()
+
+    expect(await screen.findByRole('button', { name: 'Show device details (3)' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Show device details (4)' })).toBeNull()
+    // The list only reports the count; details are fetched on demand.
+    expect(scanApi.run).not.toHaveBeenCalled()
+  })
+
+  it('fetches device details on demand when expanded', async () => {
+    const doneWithDetails = {
+      ...DONE_RUN,
+      progress: {
+        stage: 'done',
+        range_index: 1,
+        range_count: 1,
+        range: '192.168.1.0/24',
+        completed: 3,
+        total: 3,
+        active: [],
+        timed_out: [],
+        host_timeout_seconds: 300,
+        detail_count: 3,
+      },
+    }
+    vi.mocked(scanApi.runs).mockResolvedValue({ data: [doneWithDetails] } as never)
+    vi.mocked(scanApi.run).mockResolvedValue({
+      data: {
+        progress: {
+          ...doneWithDetails.progress,
+          details: [
+            {
+              range: '192.168.1.0/24',
+              ip: '192.168.1.20',
+              label: 'nas',
+              status: 'done',
+              duration_ms: 1500,
+            },
+          ],
+        },
+      },
+    } as never)
+    renderModal()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show device details (3)' }))
+    await waitFor(() => expect(scanApi.run).toHaveBeenCalledWith('run-2'))
+    expect(await screen.findByText('nas')).toBeDefined()
   })
 })

@@ -14,6 +14,7 @@ import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { runStatusColor } from '@/utils/scanRunStatus'
 import { ScanProgress } from './ScanProgress'
+import { ScanDeviceDetails } from './ScanDeviceDetails'
 
 export interface ScanRun {
   id: string
@@ -244,6 +245,10 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
           {filtered.map((r) => {
             const meta = runMeta(r.kind)
             const KindIcon = meta.Icon
+            const detailCount = r.progress?.detail_count ?? 0
+            const showDetails =
+              (r.kind === 'ip' || r.kind === 'device') &&
+              detailCount > 0
             return (
               <div key={r.id} className="rounded-lg border border-border bg-popover p-3">
                 <div className="flex items-center gap-2">
@@ -286,6 +291,19 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
 
                 {/* Live progress (newer backends only; old records omit it) */}
                 {r.progress && <ScanProgress progress={r.progress} kind={r.kind} now={now} />}
+
+                {/* Per-device details, fetched only when expanded. */}
+                {showDetails && r.progress && (
+                  <ScanDeviceDetails
+                    runId={r.id}
+                    detailCount={detailCount}
+                    detailSource={r.progress.detail_source}
+                    initialDetails={r.progress.details}
+                    stage={r.progress.stage}
+                    running={r.status === 'running'}
+                    demo={Boolean(demoRuns)}
+                  />
+                )}
 
                 {/* Meta grid */}
                 <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">

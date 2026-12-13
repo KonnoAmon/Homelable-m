@@ -156,6 +156,15 @@ export type ScanProgressStage =
   | 'cancelled'
   | 'error'
 
+/** One host from a run's per-device detail list. */
+export interface ScanDeviceDetail {
+  range: string
+  ip: string
+  label: string | null
+  status: 'done' | 'timeout' | 'failed' | 'cancelled'
+  duration_ms: number | null
+}
+
 /** A host currently being scanned. */
 export interface ScanActiveHost {
   ip: string
@@ -181,6 +190,12 @@ export interface ScanRunProgress {
   /** Hosts that timed out across all ranges so far. */
   timed_out: string[]
   host_timeout_seconds: number
+  /** Number of per-device details available; the list endpoint supplies it. */
+  detail_count?: number
+  /** Where details came from; `logs` means reconstructed, with estimates. */
+  detail_source?: 'scan' | 'logs'
+  /** Per-device details; only `GET /scan/runs/{id}` supplies them. */
+  details?: ScanDeviceDetail[]
 }
 
 /** A row of `scan_runs` — what `/scan/runs` and the device rescan return. */

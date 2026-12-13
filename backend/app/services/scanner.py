@@ -360,6 +360,7 @@ def _nmap_scan_single(
     except Exception as exc:
         logger.warning("[Phase 2] nmap discovery FAILED for %s (%s: %s) — skipping port scan",
                        ip, type(exc).__name__, exc)
+        host_dict["_scan_failed"] = True
         return host_dict
 
     if ip not in nm_disc.all_hosts():
@@ -447,6 +448,7 @@ async def _nmap_port_scan(
             ip = host_dict["ip"]
             progress.start(ip, host_dict.get("hostname"))
             deadline = time.monotonic() + progress.host_timeout_seconds
+            result = "failed"
             try:
                 # Give the child a moment to exit and report partial results.
                 scanned = await asyncio.wait_for(
@@ -459,13 +461,19 @@ async def _nmap_port_scan(
                 scanned["_remaining_seconds"] = max(0.0, deadline - time.monotonic())
                 if scanned.get("_timed_out"):
                     progress.timeout(ip)
+                    result = "timeout"
+                elif not scanned.get("_scan_failed"):
+                    result = "done"
                 return scanned
             except TimeoutError:
                 progress.timeout(ip)
+                result = "timeout"
                 logger.warning("Scan %s: device %s exceeded its time limit", run_id, ip)
                 return None
             finally:
-                progress.active.pop(ip, None)
+                if run_id and _is_cancelled(run_id):
+                    result = "cancelled"
+                progress.finish(ip, result)
                 progress.completed += 1
 
     raw = await asyncio.gather(*[_scan_with_sem(h) for h in alive.values()], return_exceptions=True)
@@ -812,6 +820,7 @@ async def run_scan(
             nonlocal devices_found
             ip = host["ip"]
             progress.start(ip, host.get("hostname"))
+            result = "failed"
             try:
                 outcome = await process_host(
                     db,
@@ -822,8 +831,11 @@ async def run_scan(
                 )
                 if host.get("_timed_out"):
                     progress.timeout(ip)
+                    result = "timeout"
+                else:
+                    result = "done"
             finally:
-                progress.active.pop(ip, None)
+                progress.finish(ip, result)
             if outcome == "skipped":
                 return
             if outcome == "created":
@@ -960,6 +972,7 @@ async def run_device_scan(
         progress.stage = "scanning"
         progress.total = len(chunks)
         progress.start(device_ip, device.label or device.hostname)
+        result = "done"
         deadline = time.monotonic() + settings.scanner_deep_host_timeout
         found: list[dict[str, Any]] = []
         seen: set[tuple[str, int]] = set()
@@ -986,6 +999,8 @@ async def run_device_scan(
                 skipped = len(chunks) - i
                 break
             progress.completed += 1
+            if scanned.get("_scan_failed"):
+                result = "failed"
             for port in scanned.get("open_ports") or []:
                 key = (port["protocol"], port["port"])
                 if key not in seen:
@@ -1021,6 +1036,11 @@ async def run_device_scan(
                 devices_found = 1
             await broadcast_scan_update(run_id=run_id, devices_found=devices_found)
 
+        if _is_cancelled(run_id):
+            result = "cancelled"
+        elif progress.timed_out:
+            result = "timeout"
+        progress.finish(device_ip, result)
         run = await db.get(ScanRun, run_id)
         if run:
             run.status = "cancelled" if _is_cancelled(run_id) else "done"

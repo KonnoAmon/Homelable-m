@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 
@@ -225,7 +225,17 @@ class ActiveScanDevice(BaseModel):
     started_at: datetime
 
 
+class ScanDeviceDetail(BaseModel):
+    range: str
+    ip: str
+    label: str | None
+    status: Literal["done", "timeout", "failed", "cancelled"]
+    duration_ms: int | None
+
+
 class ScanProgressResponse(BaseModel):
+    detail_count: int = 0
+    detail_source: Literal["scan", "logs"] | None = None
     stage: str
     range_index: int
     range_count: int
@@ -250,3 +260,11 @@ class ScanRunResponse(BaseModel):
     error: str | None
 
     model_config = {"from_attributes": True}
+
+
+class ScanProgressDetailResponse(ScanProgressResponse):
+    details: list[ScanDeviceDetail] = []
+
+
+class ScanRunDetailResponse(ScanRunResponse):
+    progress: ScanProgressDetailResponse | None = None

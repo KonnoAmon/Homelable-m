@@ -108,6 +108,13 @@ async def test_multi_range_done_progress_includes_timeouts_and_keeps_manual_data
     assert progress["completed"] == progress["total"] == 4
     assert set(progress["timed_out"]) == {timeout_a, timeout_b}
     assert progress["active"] == []
+    assert progress["detail_count"] == 4
+    results = {row["ip"]: row for row in progress["details"]}
+    assert results[timeout_a]["status"] == results[timeout_b]["status"] == "timeout"
+    assert results[timeout_a]["label"] == "Hand added"
+    assert results[timeout_b]["range"] == range_b
+    assert results["10.10.0.1"]["status"] == "done"
+    assert all(row["duration_ms"] >= 0 for row in results.values())
 
     # The timeout in range A did not stop range B from producing a device.
     normal_rows = (
@@ -229,6 +236,7 @@ async def test_runs_api_exposes_live_progress_while_a_host_is_scanning(
             assert entry["ip"] == blocked_ip and entry["label"] == "blocked-device"
             datetime.fromisoformat(entry["started_at"].replace("Z", "+00:00"))
             listed = await client.get("/api/v1/scan/runs", headers=headers)
+            assert progress.pop("details") == []
             assert listed.json()[0]["progress"] == progress
         finally:
             release.set()
@@ -240,6 +248,12 @@ async def test_runs_api_exposes_live_progress_while_a_host_is_scanning(
     assert finished["status"] == finished["progress"]["stage"] == "done"
     assert finished["progress"]["active"] == []
     assert finished["progress"]["completed"] == 1
+    saved, = finished["progress"]["details"]
+    assert saved["ip"] == blocked_ip and saved["status"] == "done"
+    assert saved["label"] == "blocked-device"
+    listed = (await client.get("/api/v1/scan/runs", headers=headers)).json()[0]
+    assert listed["progress"]["detail_count"] == 1
+    assert "details" not in listed["progress"]
 
 
 # --- trigger validation ------------------------------------------------------
@@ -295,3 +309,23 @@ def test_discovery_timeout_reaches_process_and_propagates():
         with pytest.raises(TimeoutError):
             scanner._nmap_scan_single(_host("192.0.2.1"), deadline=time.monotonic() + 10)
         assert 0 < scan.call_args.kwargs["timeout"] <= 10
+
+
+def test_details_preserve_each_range_and_cancelled_snapshot():
+    from app.services.scan_progress import ScanProgress
+
+    state = ScanProgress(2, HOST_TIMEOUT)
+    ip = "192.0.2.1"
+    state.begin_range("192.0.2.0/24")
+    state.start(ip, "first")
+    state.finish(ip, "failed")
+    state.begin_range("192.0.2.0/28")
+    state.start(ip, "second")
+    cancelled = state.snapshot("cancelled")
+    assert [(d["range"], d["status"], d["label"]) for d in cancelled["details"]] == [
+        ("192.0.2.0/24", "failed", "first"),
+        ("192.0.2.0/28", "cancelled", "second"),
+    ]
+    assert cancelled["detail_count"] == 2
+    assert cancelled["active"] == []
+    assert state.snapshot()["detail_count"] == 1

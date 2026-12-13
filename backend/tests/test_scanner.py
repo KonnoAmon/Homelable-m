@@ -1232,6 +1232,9 @@ async def test_run_device_scan_refreshes_services_and_marks_run_done(mem_db):
 
     assert device is not None and run is not None
     assert run.status == "done"
+    assert run.progress["detail_count"] == 1
+    detail, = run.progress["details"]
+    assert detail["ip"] == "192.168.1.9" and detail["status"] == "done"
     assert device.last_scan is not None
     assert any(s.get("port") == 22 for s in device.services)
     # A rescan refreshes an existing row; it never spawns a second one.
@@ -1518,6 +1521,7 @@ async def test_run_device_scan_keeps_what_it_found_when_the_budget_runs_out(mem_
     # Partial coverage is reported, never passed off as a full sweep.
     assert run.error is not None
     assert "1/8" in run.error
+    assert run.progress["details"][0]["status"] == "timeout"
 
 
 # ---------------------------------------------------------------------------

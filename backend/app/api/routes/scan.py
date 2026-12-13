@@ -24,7 +24,9 @@ from app.schemas.scan import (
     InventoryDeviceCreate,
     InventoryDeviceResponse,
     InventoryDeviceUpdate,
+    ScanProgressDetailResponse,
     ScanProgressResponse,
+    ScanRunDetailResponse,
     ScanRunResponse,
 )
 from app.services import device_approval
@@ -666,17 +668,21 @@ async def list_runs(db: AsyncSession = Depends(get_db), _: str = Depends(get_cur
     return [_run_response(run) for run in result.scalars()]
 
 
-@router.get("/runs/{run_id}", response_model=ScanRunResponse)
+@router.get("/runs/{run_id}", response_model=ScanRunDetailResponse)
 async def get_run(
     run_id: str,
     db: AsyncSession = Depends(get_db),
     _: str = Depends(get_current_user),
-) -> ScanRunResponse:
-    """One run, for a caller waiting on a scan it started (the device rescan)."""
+) -> ScanRunDetailResponse:
+    """Load device rows on demand, keeping polling of the history list lightweight."""
     run = await db.get(ScanRun, run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Scan run not found")
-    return _run_response(run)
+    data = ScanRunDetailResponse.model_validate(run)
+    if run.status == "running" and (progress := live_scans.get(run.id)):
+        data.progress = ScanProgressDetailResponse.model_validate(progress.snapshot(include_details=True))
+        data.devices_found = progress.devices_found
+    return data
 
 
 @router.get("/config", response_model=ScanConfig)
