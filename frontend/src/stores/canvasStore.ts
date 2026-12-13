@@ -309,7 +309,7 @@ interface CanvasState {
    * make autosave rewrite an untouched canvas on every status cycle and could
    * clobber edits made elsewhere. Mirrors setServiceStatuses' live-overlay rule.
    */
-  setNodeStatus: (id: string, status: Pick<NodeData, 'status' | 'response_time_ms' | 'last_seen'>) => void
+  setNodeStatus: (id: string, status: Pick<NodeData, 'status' | 'response_time_ms' | 'last_seen' | 'confirmed_by'>) => void
   deleteNode: (id: string) => void
   updateEdge: (id: string, data: Partial<EdgeData>) => void
   reconnectEdge: (id: string, connection: Connection) => void

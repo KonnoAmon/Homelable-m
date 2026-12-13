@@ -198,7 +198,9 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
         <span className="text-sm capitalize" style={{ color: statusColor }}>{nodeStatusLabel(data.status, locale)}</span>
-        {data.response_time_ms !== undefined && (
+        {data.confirmed_by === 'arp' && data.status === 'online' ? (
+          <span className="ml-auto text-xs text-muted-foreground">{m.arpConfirmed}</span>
+        ) : data.response_time_ms != null && (
           <span className="ml-auto font-mono text-xs text-muted-foreground">{data.response_time_ms}ms</span>
         )}
       </div>

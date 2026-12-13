@@ -1052,6 +1052,14 @@ describe('DetailPanel', () => {
       expect(screen.queryByText('none')).not.toBeInTheDocument()
     })
 
+    it('identifies ARP evidence without presenting the Ping timeout as latency', () => {
+      useLocaleStore.setState({ locale: 'zh-CN' })
+      setupStore({ check_method: 'ping', status: 'online', confirmed_by: 'arp' })
+      render(<DetailPanel onEdit={vi.fn()} />)
+      expect(screen.getByText('Ping + ARP')).toBeInTheDocument()
+      expect(screen.getByText('ARP 确认可达')).toBeInTheDocument()
+    })
+
     it('localizes a known check method', () => {
       useLocaleStore.setState({ locale: 'zh-CN' })
       setupStore({ check_method: 'health' })

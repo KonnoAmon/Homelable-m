@@ -60,7 +60,7 @@ const en = {
 
   checkMethods: {
     none: 'None',
-    ping: 'Ping',
+    ping: 'Ping + ARP',
     http: 'HTTP',
     https: 'HTTPS',
     tcp: 'TCP',
@@ -179,7 +179,7 @@ const zhCN: typeof en = {
 
   checkMethods: {
     none: '无',
-    ping: 'Ping',
+    ping: 'Ping + ARP',
     http: 'HTTP',
     https: 'HTTPS',
     tcp: 'TCP',

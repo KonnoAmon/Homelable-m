@@ -25,6 +25,7 @@ const en = {
   checkMethod: 'Check Method',
   checkMethodSelector: 'Check method selector',
   checkTarget: 'Check Target',
+  arpHint: 'If Ping fails, Linux can confirm a local IPv4 device using its matching, reachable ARP entry.',
   automaticCheck: (method: string) => `Auto (${method})`,
   chooseDeviceIp: 'Choose device IP',
   defaultIp: (ip: string) => `${ip} (default)`,
@@ -33,7 +34,7 @@ const en = {
   checkTargetPlaceholder: 'http://...',
   checkMethods: {
     none: 'None',
-    ping: 'Ping',
+    ping: 'Ping + ARP',
     http: 'HTTP',
     https: 'HTTPS',
     tcp: 'TCP',
@@ -106,6 +107,7 @@ const zhCN: typeof en = {
   checkMethod: '检测方式',
   checkMethodSelector: '检测方式选择器',
   checkTarget: '检测目标',
+  arpHint: 'Ping 无响应时，Linux 会核对局域网内的 IPv4 和 MAC。只有 ARP 记录可达且匹配时才判为在线。',
   automaticCheck: (method: string) => `自动（${method}）`,
   chooseDeviceIp: '选择设备 IP',
   defaultIp: (ip: string) => `${ip}（默认）`,
@@ -114,7 +116,7 @@ const zhCN: typeof en = {
   checkTargetPlaceholder: 'http://...',
   checkMethods: {
     none: '无',
-    ping: 'Ping',
+    ping: 'Ping + ARP',
     http: 'HTTP',
     https: 'HTTPS',
     tcp: 'TCP',

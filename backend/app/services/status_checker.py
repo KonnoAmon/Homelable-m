@@ -9,16 +9,21 @@ from typing import Any
 
 import httpx
 
+from app.services.arp_status import arp_reachable
+
 logger = logging.getLogger(__name__)
 
 
-async def check_node(check_method: str, target: str | None, ip: str | None) -> dict[str, Any]:
-    """Run the check; returns {status: online|offline|unknown, response_time_ms}."""
+async def check_node(
+    check_method: str, target: str | None, ip: str | None, mac: str | None = None,
+) -> dict[str, Any]:
+    """Check the chosen target. Only a device's own IPs can use its ARP evidence."""
     if check_method == "none":
         return {"status": "online", "response_time_ms": None}
 
     # Match the editors' splitIps when an empty target follows the primary IP.
-    host = target or next((part.strip() for part in re.split(r"[,;\n]", ip or "") if part.strip()), None)
+    addresses = [part.strip() for part in re.split(r"[,;\n]", ip or "") if part.strip()]
+    host = target or (addresses[0] if addresses else None)
     if not host:
         return {"status": "unknown", "response_time_ms": None}
     # A target like "-O" would be read as a ping option.
@@ -32,6 +37,9 @@ async def check_node(check_method: str, target: str | None, ip: str | None) -> d
         match check_method:
             case "ping":
                 ok, rtt_ms = await _ping(host)
+                if not ok and mac and host in addresses and await arp_reachable(host, mac):
+                    # The elapsed time was a Ping timeout, not a round trip.
+                    return {"status": "online", "response_time_ms": None, "confirmed_by": "arp"}
             case "http":
                 url = host if host.startswith("http") else f"http://{host}"
                 ok = await _http_get(url)

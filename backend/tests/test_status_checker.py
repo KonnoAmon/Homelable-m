@@ -83,6 +83,28 @@ async def test_check_node_ping_offline():
 
 
 @pytest.mark.asyncio
+async def test_ping_uses_selected_device_address_for_arp_only_after_failure():
+    mac = "02:00:00:00:00:09"
+    ips = "192.0.2.4, 192.0.2.9"
+    with patch("app.services.status_checker._ping", side_effect=[(True, 4), (False, None), (False, None)]), \
+         patch("app.services.status_checker.arp_reachable", return_value=False) as arp:
+        assert (await check_node("ping", None, ips, mac))["response_time_ms"] == 4
+        assert (await check_node("ping", "192.0.2.77", ips, mac))["status"] == "offline"
+        arp.assert_not_awaited()
+        assert (await check_node("ping", "192.0.2.9", ips, mac))["status"] == "offline"
+        arp.assert_awaited_once_with("192.0.2.9", mac)
+
+
+@pytest.mark.asyncio
+async def test_arp_cannot_mask_a_failed_service_check():
+    with patch("app.services.status_checker._tcp_connect", return_value=False), \
+         patch("app.services.status_checker.arp_reachable", return_value=True) as arp:
+        result = await check_node("tcp", "192.0.2.5:5001", "192.0.2.5", "02:00:00:00:00:05")
+    assert result["status"] == "offline"
+    arp.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_check_node_http_online():
     with patch("app.services.status_checker._http_get", new_callable=AsyncMock, return_value=True):
         result = await check_node("http", "192.168.1.1:8080", None)

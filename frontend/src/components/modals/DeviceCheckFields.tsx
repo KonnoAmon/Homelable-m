@@ -23,7 +23,7 @@ export function DeviceCheckFields({ check, onChange }: Props) {
     : method === 'tcp' ? t.checkHostPort : t.checkTargetPlaceholder
 
   return (
-    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+    <div className={`grid gap-x-3 gap-y-1.5 ${method === 'ping' ? 'grid-cols-2' : 'grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'}`}>
       <div className="flex flex-col gap-1.5">
         <Label className="text-xs text-muted-foreground">{t.checkMethod}</Label>
         <Select value={draft.method ?? 'auto'} onValueChange={(value) => {
@@ -77,6 +77,9 @@ export function DeviceCheckFields({ check, onChange }: Props) {
             )}
           </div>
         </div>
+      )}
+      {method === 'ping' && (
+        <p className="col-span-2 text-[11px] leading-4 text-muted-foreground">{t.arpHint}</p>
       )}
     </div>
   )

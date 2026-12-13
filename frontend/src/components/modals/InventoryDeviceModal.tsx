@@ -433,7 +433,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
   const typeValue = device.type ?? device.suggested_type
   const check = deviceCheckForm(form.check, { type: form.type, ip: form.ip, services })
   const checkMethodValue = device.check_method
-    ? locale === 'zh-CN'
+    ? locale === 'zh-CN' || device.check_method === 'ping'
       ? ((t.checkMethods as Record<string, string>)[device.check_method] ?? device.check_method)
       : device.check_method
     : null

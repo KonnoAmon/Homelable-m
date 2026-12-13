@@ -223,6 +223,8 @@ export interface NodeData extends Record<string, unknown> {
   created_at?: string
   updated_at?: string
   response_time_ms?: number
+  /** Live evidence for a Ping fallback. Cleared on the next ordinary result. */
+  confirmed_by?: 'arp'
   notes?: string
   /**
    * Canvas furniture only (`group` / `groupRect` / `text`): what the zone or

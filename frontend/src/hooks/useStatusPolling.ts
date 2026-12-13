@@ -23,6 +23,7 @@ interface StatusMessage {
   status?: 'online' | 'offline' | 'pending' | 'unknown'
   checked_at?: string
   response_time_ms?: number | null
+  confirmed_by?: 'arp' | null
   run_id?: string
   devices_found?: number
   services?: ServiceStatusEntry[]
@@ -88,6 +89,7 @@ export function useStatusPolling() {
             setNodeStatus(nodeId, {
               status: msg.status,
               response_time_ms: msg.response_time_ms ?? undefined,
+              confirmed_by: msg.confirmed_by ?? undefined,
               last_seen: msg.status === 'online' ? msg.checked_at : undefined,
             })
           }

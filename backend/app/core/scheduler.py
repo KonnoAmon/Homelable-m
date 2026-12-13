@@ -42,6 +42,7 @@ async def _check_single_device(
     check_method: str,
     check_target: str | None,
     ip: str | None,
+    mac: str | None,
 ) -> _CheckOutcome | None:
     """Probe one device and broadcast the result; returns None if the probe failed.
 
@@ -53,7 +54,7 @@ async def _check_single_device(
     not kept waiting on the slowest device or on the database.
     """
     try:
-        check_result = await check_node(check_method, check_target, ip)
+        check_result = await check_node(check_method, check_target, ip, mac)
     except Exception as exc:
         logger.error("Status check failed for device %s: %s", device_id, exc)
         return None
@@ -71,6 +72,7 @@ async def _check_single_device(
             status=outcome.status,
             checked_at=outcome.checked_at.isoformat(),
             response_time_ms=outcome.response_time_ms,
+            confirmed_by=check_result.get("confirmed_by"),
         )
     except Exception as exc:
         logger.error("Status broadcast failed for device %s: %s", device_id, exc)
@@ -129,7 +131,7 @@ async def _run_status_checks() -> None:
         node_map = await _nodes_by_device(db)
         # Extract scalars while the session is open to avoid DetachedInstanceError
         checkable = [
-            (d.id, node_map.get(d.id, []), d.check_method or "ping", d.check_target, d.ip)
+            (d.id, node_map.get(d.id, []), d.check_method or "ping", d.check_target, d.ip, d.mac)
             for d in devices
         ]
 
@@ -137,8 +139,8 @@ async def _run_status_checks() -> None:
         return
 
     results = await asyncio.gather(*[
-        _check_single_device(device_id, node_ids, method, target, ip)
-        for device_id, node_ids, method, target, ip in checkable
+        _check_single_device(device_id, node_ids, method, target, ip, mac)
+        for device_id, node_ids, method, target, ip, mac in checkable
     ])
     outcomes = [r for r in results if r is not None]
     if outcomes:

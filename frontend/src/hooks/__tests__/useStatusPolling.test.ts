@@ -134,6 +134,16 @@ describe('useStatusPolling', () => {
     expect(mockSetNodeStatus).toHaveBeenCalledWith('node-2', expected)
   })
 
+  it('shows an ARP confirmation only until the next ordinary result', () => {
+    renderHook(() => useStatusPolling())
+    const ws = MockWebSocket.instances[0]
+    const event = { type: 'status', node_ids: ['node-1'], status: 'online' }
+    ws.onmessage?.({ data: JSON.stringify({ ...event, confirmed_by: 'arp', response_time_ms: null }) })
+    expect(mockSetNodeStatus.mock.lastCall?.[1].confirmed_by).toBe('arp')
+    ws.onmessage?.({ data: JSON.stringify({ ...event, response_time_ms: 5 }) })
+    expect(mockSetNodeStatus.mock.lastCall?.[1]).toHaveProperty('confirmed_by', undefined)
+  })
+
   it('sets last_seen to undefined when status is offline', () => {
     renderHook(() => useStatusPolling())
     const ws = MockWebSocket.instances[0]

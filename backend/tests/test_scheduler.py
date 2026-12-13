@@ -110,6 +110,28 @@ async def test_run_status_checks_updates_device_status(mem_db):
 
 
 @pytest.mark.asyncio
+async def test_ping_fallback_marks_device_online_without_reporting_timeout_as_rtt(mem_db):
+    device = _make_device(ip="192.0.2.5", mac="02:00:00:00:00:05", check_method="ping", response_time_ms=7)
+    async with mem_db() as session:
+        session.add(device)
+        await session.commit()
+
+    with patch("app.core.scheduler.AsyncSessionLocal", mem_db), \
+         patch("app.services.status_checker._ping", return_value=(False, None)), \
+         patch("app.services.status_checker.arp_reachable", return_value=True) as arp, \
+         patch("app.core.scheduler.broadcast_status", new_callable=AsyncMock) as broadcast:
+        await _run_status_checks()
+
+    arp.assert_awaited_once_with(device.ip, device.mac)
+    assert broadcast.call_args.kwargs["confirmed_by"] == "arp"
+    async with mem_db() as session:
+        updated = await session.get(InventoryDevice, device.id)
+        assert updated.status_live == "online"
+        assert updated.last_seen is not None
+        assert updated.response_time_ms is None
+
+
+@pytest.mark.asyncio
 async def test_run_status_checks_covers_a_device_no_canvas_draws(mem_db):
     """Deliberate: the inventory row, not a node, is what gets monitored.
 
@@ -185,7 +207,7 @@ async def test_run_status_checks_handles_check_error_gracefully(mem_db):
         await session.commit()
 
     call_count = 0
-    async def flaky_check(method, target, ip):
+    async def flaky_check(method, target, ip, mac):
         nonlocal call_count
         call_count += 1
         if call_count == 1:
@@ -293,7 +315,7 @@ async def test_run_status_checks_keeps_the_devices_whose_probe_answered(mem_db):
         await session.commit()
         broken_id, healthy_id = broken.id, healthy.id
 
-    async def flaky_check(method, target, ip):
+    async def flaky_check(method, target, ip, mac):
         if ip == "10.0.0.1":
             raise RuntimeError("timeout")
         return {"status": "online", "response_time_ms": 1}

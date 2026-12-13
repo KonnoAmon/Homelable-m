@@ -32,6 +32,7 @@ async def broadcast_status(
     status: str,
     checked_at: str,
     response_time_ms: int | None = None,
+    confirmed_by: str | None = None,
 ) -> None:
     """Report one device's reachability to every canvas drawing it.
 
@@ -45,6 +46,7 @@ async def broadcast_status(
         "status": status,
         "checked_at": checked_at,
         "response_time_ms": response_time_ms,
+        "confirmed_by": confirmed_by,
     }))
 
 
