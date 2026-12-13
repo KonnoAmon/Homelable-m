@@ -23,6 +23,7 @@ from app.services.git_sync import (
     GitSyncConfig,
     GitSyncError,
     SyncExtras,
+    _checkout_remote,
     build_tree,
     commit_message,
     git_env,
@@ -31,6 +32,8 @@ from app.services.git_sync import (
     public_url,
     push,
     scrub,
+    ssh_identity,
+    ssh_key_is_inline,
     sync_subdir,
 )
 
@@ -407,6 +410,124 @@ class TestCredentials:
         assert "s3cret" not in str(exc.value)
 
 
+KEY_TEXT = (
+    "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+    "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ==\n"
+    "-----END OPENSSH PRIVATE KEY-----\n"
+)
+
+
+class TestInlineSshKey:
+    """An SSH key can be pasted from the settings page, not only mounted as a path."""
+
+    def test_key_text_is_told_apart_from_a_path(self):
+        assert ssh_key_is_inline(KEY_TEXT)
+        assert not ssh_key_is_inline("/run/secrets/git_key")
+        assert not ssh_key_is_inline("")
+
+    def test_the_key_lives_only_in_a_0600_file_for_the_sync(self, tmp_path):
+        cfg = GitSyncConfig(repo_url="git@host:x.git", ssh_key=KEY_TEXT)
+        with ssh_identity(cfg) as identity:
+            path = Path(identity)
+            assert path.is_file()
+            assert path.stat().st_mode & 0o777 == 0o600
+            assert path.read_text() == KEY_TEXT
+            assert KEY_TEXT not in str(git_env(cfg, tmp_path / "kh", identity))
+        assert not path.exists()
+
+    def test_the_key_file_is_removed_when_the_sync_fails(self):
+        cfg = GitSyncConfig(repo_url="git@host:x.git", ssh_key=KEY_TEXT)
+        with pytest.raises(RuntimeError), ssh_identity(cfg) as identity:
+            path = Path(identity)
+            raise RuntimeError("sync failed")
+        assert not path.exists()
+
+    def test_a_key_path_is_used_as_is_and_never_removed(self, tmp_path):
+        key_file = tmp_path / "git_key"
+        key_file.write_text(KEY_TEXT)
+        with ssh_identity(GitSyncConfig(repo_url="git@host:x.git", ssh_key=str(key_file))) as identity:
+            assert identity == str(key_file)
+        assert key_file.exists()
+
+    def test_the_materialised_path_goes_to_ssh_not_the_key_text(self, tmp_path):
+        cfg = GitSyncConfig(repo_url="git@host:x.git", ssh_key=KEY_TEXT)
+        env = git_env(cfg, tmp_path / "kh", str(tmp_path / "materialised"))
+        assert "-i " in env["GIT_SSH_COMMAND"]
+        assert str(tmp_path / "materialised") in env["GIT_SSH_COMMAND"]
+        assert "b3BlbnNzaC1rZXktdjE" not in env["GIT_SSH_COMMAND"]
+
+    def test_an_inline_key_without_a_path_is_not_passed_to_ssh(self, tmp_path):
+        env = git_env(GitSyncConfig(repo_url="git@host:x.git", ssh_key=KEY_TEXT), tmp_path / "kh")
+        assert "GIT_SSH_COMMAND" not in env
+
+    def test_errors_never_echo_the_key(self):
+        cfg = GitSyncConfig(repo_url="git@host:x.git", ssh_key=KEY_TEXT)
+        message = scrub(f"ssh: load {KEY_TEXT} failed with b3BlbnNzaC1rZXktdjE", cfg)
+        assert "BEGIN OPENSSH PRIVATE KEY" not in message
+        assert "b3BlbnNzaC1rZXktdjE" not in message
+
+
+class _RecordingGit:
+    """A `_Git` stand-in: records the commands, never runs one."""
+
+    def __init__(self, workdir: Path, heads: str = "") -> None:
+        self.workdir = workdir
+        self.heads = heads
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        self.calls.append(args)
+        if args and args[0] == "init":
+            (self.workdir / ".git").mkdir(parents=True, exist_ok=True)
+        stdout = self.heads if args and args[0] == "ls-remote" else ""
+        return subprocess.CompletedProcess(["git", *args], 0, stdout, "")
+
+
+class TestRepositoryChange:
+    def _workdir(self, tmp_path: Path, origin: str) -> Path:
+        workdir = tmp_path / "work"
+        (workdir / ".git").mkdir(parents=True)
+        (workdir / ".git" / "homelable-origin").write_text(origin + "\n")
+        return workdir
+
+    def test_a_changed_remote_discards_the_previous_working_copy(self, tmp_path):
+        """Regression: a same-named branch on a new remote must not read as unchanged."""
+        old = "https://old.example/lab.git"
+        workdir = self._workdir(tmp_path, old)
+        (workdir / "old.txt").write_text("content from the previous repository\n")
+        git = _RecordingGit(workdir, heads="abc\trefs/heads/main\n")
+
+        _checkout_remote(git, GitSyncConfig(repo_url="https://new.example/lab.git"))
+
+        assert not (workdir / "old.txt").exists()
+        marker = (workdir / ".git" / "homelable-origin").read_text().strip()
+        assert marker == "https://new.example/lab.git"
+        assert ("config", "remote.origin.url", "https://new.example/lab.git") in git.calls
+        assert old not in str(git.calls)
+
+    def test_the_same_remote_keeps_the_cached_copy(self, tmp_path):
+        remote = "https://same.example/lab.git"
+        workdir = self._workdir(tmp_path, remote)
+        (workdir / "cache.txt").write_text("kept\n")
+        git = _RecordingGit(workdir, heads="abc\trefs/heads/main\n")
+
+        _checkout_remote(git, GitSyncConfig(repo_url=remote))
+
+        assert (workdir / "cache.txt").exists()
+        assert (workdir / ".git" / "homelable-origin").read_text().strip() == remote
+        assert ("fetch", "-q", "--depth=1", "origin", "refs/heads/main") in git.calls
+
+    def test_a_working_copy_without_a_recorded_origin_is_not_trusted(self, tmp_path):
+        workdir = tmp_path / "work"
+        (workdir / ".git").mkdir(parents=True)
+        (workdir / "stale.txt").write_text("unknown repository\n")
+        git = _RecordingGit(workdir, heads="abc\trefs/heads/main\n")
+
+        _checkout_remote(git, GitSyncConfig(repo_url="https://new.example/lab.git"))
+
+        assert not (workdir / "stale.txt").exists()
+
+
 # ── Git round trip ────────────────────────────────────────────────────────────
 
 
@@ -602,6 +723,7 @@ class TestRoutes:
     async def test_status_never_returns_a_credential(self, client: AsyncClient, headers, configured, monkeypatch):
         monkeypatch.setattr(settings, "git_sync_repo_url", "https://bob:pw@git.example.com/lab.git")  # trufflehog:ignore
         monkeypatch.setattr(settings, "git_sync_token", "tok-secret")
+        monkeypatch.setattr(settings, "git_sync_ssh_key", KEY_TEXT)
         monkeypatch.setattr(settings, "git_sync_path", "docs")
         res = await client.get("/api/v1/git-sync", headers=headers)
         body = res.json()
@@ -611,11 +733,16 @@ class TestRoutes:
         assert body["path"] == "docs"
         assert "tok-secret" not in res.text
         assert "bob:pw" not in res.text
+        assert "BEGIN OPENSSH PRIVATE KEY" not in res.text
 
     async def test_sync_when_not_configured_is_a_400(self, client: AsyncClient, headers, unconfigured):
         res = await client.post("/api/v1/git-sync", headers=headers)
         assert res.status_code == 400
-        assert "GIT_SYNC_REPO_URL" in res.json()["detail"]
+        detail = res.json()["detail"]
+        assert "not configured" in detail
+        # The connection is editable from the UI now: no stale env-only hint.
+        assert "GIT_SYNC_REPO_URL" not in detail
+        assert ".env" not in detail
 
     async def test_sync_refuses_a_path_outside_the_repository(self, client: AsyncClient, headers, configured,
                                                               monkeypatch):

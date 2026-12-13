@@ -1,8 +1,8 @@
 """Git sync — push the documentation and every diagram to a git repository.
 
-Configured in `.env` only (`GIT_SYNC_*`); the UI reads what is configured and
-triggers a sync, it never edits the connection. See `services/git_sync.py` for
-what lands in the repository.
+The connection is set from the settings page (the `GIT_SYNC_*` environment
+variables remain the deployment defaults); this route reads the live values and
+triggers a sync. See `services/git_sync.py` for what lands in the repository.
 """
 
 from __future__ import annotations
@@ -257,7 +257,7 @@ async def sync(
 ) -> GitSyncResponse:
     cfg = _config()
     if cfg is None:
-        raise HTTPException(400, "Git sync is not configured — set GIT_SYNC_REPO_URL in the server .env")
+        raise HTTPException(400, "Git sync is not configured — set the repository in Settings")
     try:
         sync_subdir(cfg.path)
     except GitSyncError as exc:

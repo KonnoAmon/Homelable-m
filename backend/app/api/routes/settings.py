@@ -1,4 +1,4 @@
-"""App-level settings (status checker interval, etc.)."""
+"""App-level settings (status checker switch, interval, etc.)."""
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,10 +10,18 @@ from app.core.scheduler import (
     reschedule_service_checks,
     reschedule_status_checks,
     set_service_checks_enabled,
+    set_status_checks_enabled,
 )
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+_FIELDS = (
+    "status_checker_enabled",
+    "status_checker_interval",
+    "service_check_enabled",
+    "service_check_interval",
+)
 
 
 class AppSettings(BaseModel):
@@ -22,17 +30,26 @@ class AppSettings(BaseModel):
     interval_seconds: int = Field(ge=10)
     service_check_enabled: bool = False
     service_check_interval: int = Field(default=300, ge=30)
+    # Omitted (None) keeps the current value, so older clients that never send
+    # the switch cannot turn checks off — or back on — by accident.
+    status_checker_enabled: bool | None = None
 
 
-class AppSettingsOut(AppSettings):
-    # Read-only: STATUS_CHECKER_ENABLED is env-only, so the UI can show that
-    # checks are switched off server-side instead of offering controls that do
-    # nothing. Not accepted on POST (AppSettings ignores unknown fields).
-    status_checker_enabled: bool = True
+class AppSettingsOut(BaseModel):
+    interval_seconds: int
+    service_check_enabled: bool
+    service_check_interval: int
+    # Always the real running state, never the submitted value.
+    status_checker_enabled: bool
 
 
 def _out(payload: AppSettings) -> AppSettingsOut:
-    return AppSettingsOut(**payload.model_dump(), status_checker_enabled=settings.status_checker_enabled)
+    return AppSettingsOut(
+        interval_seconds=payload.interval_seconds,
+        service_check_enabled=payload.service_check_enabled,
+        service_check_interval=payload.service_check_interval,
+        status_checker_enabled=bool(settings.status_checker_enabled),
+    )
 
 
 @router.get("", response_model=AppSettingsOut)
@@ -48,20 +65,34 @@ async def get_settings(_: str = Depends(get_current_user)) -> AppSettingsOut:
 async def update_settings(
     payload: AppSettings, _: str = Depends(get_current_user)
 ) -> AppSettingsOut:
+    previous = {name: getattr(settings, name) for name in _FIELDS}
+    enabled = (
+        previous["status_checker_enabled"]
+        if payload.status_checker_enabled is None
+        else payload.status_checker_enabled
+    )
+    saved = False
     try:
         settings.status_checker_interval = payload.interval_seconds
         settings.service_check_enabled = payload.service_check_enabled
         settings.service_check_interval = payload.service_check_interval
+        settings.status_checker_enabled = enabled
         settings.save_overrides()
-        # Apply the status-check schedule live. Without this the new interval is
-        # persisted and shown in the UI, but the running job keeps the old one
-        # until the backend restarts.
+        saved = True
+        # Apply the schedule live. Without this the new values are persisted and
+        # shown in the UI, but the running jobs keep the old ones until a
+        # restart. Turning the master off removes both check jobs at once.
+        set_status_checks_enabled(enabled)
         reschedule_status_checks(payload.interval_seconds)
-        # Apply the service-check schedule live.
         set_service_checks_enabled(payload.service_check_enabled)
         if payload.service_check_enabled:
             reschedule_service_checks(payload.service_check_interval)
         return _out(payload)
     except Exception as exc:
+        if not saved:
+            # A failed write must not leave the new values live until a restart:
+            # restore what the API was serving before this request.
+            for name, value in previous.items():
+                setattr(settings, name, value)
         logger.exception("Could not apply the settings")
         raise HTTPException(status_code=500, detail="Could not apply the settings") from exc

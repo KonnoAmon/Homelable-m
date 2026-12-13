@@ -215,7 +215,15 @@ docker compose -f compose.homelable-m.yaml up -d backend
 
 `npm run dev:demo` 或 standalone 前端演示把画布保存在当前浏览器的 localStorage，不需要后端，也不会写入本 Compose 的数据库。本部署包含登录和 backend SQLite，适合自托管使用。两套存储互不相通。离线演示内置 `demo` 和 `demo-edge` 两个来源，都只读取本地虚构样例，不会连接真实 Docker。
 
-## 10. 安全边界
+## 10. 设置页在线连接
+
+- 登录后可在线修改状态检查总开关与周期。Git、Zigbee、Z-Wave、Proxmox、Unraid、UniFi、Omada、Tailscale 八个来源的连接分别弹窗保存，互不影响；保存立即生效，重启后仍保留。
+- 连接字段与自动同步分开：各来源的同步开关、周期和导入范围仍用原有控件；保存连接不会发起同步、推送或扫描。删除连接会停用该来源的自动同步；“恢复默认”会改回部署时的值。
+- 在线修改的连接加密保存在数据目录的 `connections.enc`，密钥由 `SECRET_KEY` 派生。备份时请将 `connections.enc` 与原始 `SECRET_KEY` 配套、分开保管；缺少或更换 `SECRET_KEY` 将无法解密。
+- 该功能按单进程服务设计，不要并行启动多个 backend 共享同一数据目录。GitHub Pages 在线演示没有后端，无法使用这些设置。
+- 裸机部署若要使用扫描功能，除 Python 包外还需安装 Debian 的 `nmap` 可执行程序及其数据包，并确保应用服务的 `PATH` 可调用；只安装 Python 包不够。
+
+## 11. 安全边界
 
 - 仅启动 `frontend` 与 `backend` 两个服务；不发布 backend 的 `8000`，不启动 MCP。
 - 未设置 `privileged`、`cap_add`，未挂载 Docker socket。
@@ -223,6 +231,6 @@ docker compose -f compose.homelable-m.yaml up -d backend
 - 数据库和上传文件保存在命名卷 `homelable-m_backend_data`。
 - 不要把 `.env.homelable-m`、密码、哈希或真实来源地址提交到仓库或发到日志中。
 
-## 11. 来源与许可
+## 12. 来源与许可
 
 Homelable-m 由 KonnoAmon 独立维护，基于 [Pouzor/homelable](https://github.com/Pouzor/homelable) v3.8.0。上游采用 MIT License，原版权为 `Copyright (c) 2026 Remy Jardinet`。本项目保留上游历史、`VERSION` 和根目录 `LICENSE` 中的原版权及 MIT 许可全文；分发时请一并保留。

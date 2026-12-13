@@ -84,8 +84,9 @@ SYNC_KINDS: tuple[str, ...] = ("proxmox", "unraid", "zigbee", "zwave", "unifi", 
 
 class Settings(BaseSettings):
     # Connection config and credentials are env-only: never persisted to
-    # scan_config.json nor returned by the API. Only auto-sync activation and
-    # import options are persisted (see load_overrides / save_overrides).
+    # scan_config.json nor returned by the API. Only non-sensitive settings —
+    # the status-checker switch, auto-sync activation and import options — are
+    # persisted (see load_overrides / save_overrides).
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     secret_key: str  # Required — set SECRET_KEY in .env
@@ -181,7 +182,8 @@ class Settings(BaseSettings):
     scanner_http_verify_tls: bool = False
 
     status_checker_interval: int = 60
-    # Master switch: off sends no probes at all. Env-only, so the UI cannot re-enable it.
+    # Master switch: off sends no probes at all. The env value is only the
+    # first default; a value saved from the UI wins after a restart.
     status_checker_enabled: bool = True
 
     service_check_enabled: bool = False
@@ -390,6 +392,8 @@ class Settings(BaseSettings):
             data = json.loads(self._override_path().read_text())
             if "scanner_ranges" in data:
                 self.scanner_ranges = data["scanner_ranges"]
+            if "status_checker_enabled" in data:
+                self.status_checker_enabled = bool(data["status_checker_enabled"])
             if "status_checker_interval" in data:
                 self.status_checker_interval = int(data["status_checker_interval"])
             if "service_check_enabled" in data:
@@ -439,6 +443,7 @@ class Settings(BaseSettings):
                 for field in ("enabled", "interval")
             },
             "scanner_ranges": self.scanner_ranges,
+            "status_checker_enabled": self.status_checker_enabled,
             "status_checker_interval": self.status_checker_interval,
             "service_check_enabled": self.service_check_enabled,
             "service_check_interval": self.service_check_interval,
@@ -470,6 +475,9 @@ def proxmox_sync_endpoints(s: Settings) -> list[ProxmoxEndpoint]:
         ))
     seen = {(normalize_host(e.host), e.port) for e in endpoints}
     for endpoint in s.proxmox_endpoints:
+        # A blank row kept after clearing its secret must not be used to sync.
+        if not (endpoint.host and endpoint.token_id and endpoint.token_secret):
+            continue
         key = (normalize_host(endpoint.host), endpoint.port)
         if key in seen:
             continue

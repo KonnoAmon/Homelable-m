@@ -184,6 +184,17 @@ async def _run_service_checks() -> None:
             logger.error("Service checks failed for device %s: %s", device_id, exc)
 
 
+def _add_status_check_job() -> None:
+    scheduler.add_job(
+        _run_status_checks,
+        "interval",
+        seconds=settings.status_checker_interval,
+        id="status_checks",
+        max_instances=1,
+        coalesce=True,
+    )
+
+
 def _add_service_check_job() -> None:
     scheduler.add_job(
         _run_service_checks,
@@ -249,14 +260,7 @@ def start_scheduler() -> None:
             logger.warning("Failed to shut down previous scheduler instance: %s", exc)
     scheduler = AsyncIOScheduler()
     if settings.status_checker_enabled:
-        scheduler.add_job(
-            _run_status_checks,
-            "interval",
-            seconds=settings.status_checker_interval,
-            id="status_checks",
-            max_instances=1,
-            coalesce=True,
-        )
+        _add_status_check_job()
         if settings.service_check_enabled:
             _add_service_check_job()
     for kind in SYNC_IMPORTERS:
@@ -266,7 +270,7 @@ def start_scheduler() -> None:
     if settings.status_checker_enabled:
         logger.info("Scheduler started — status checks every %ds", settings.status_checker_interval)
     else:
-        logger.info("Scheduler started — status checks disabled (STATUS_CHECKER_ENABLED=false)")
+        logger.info("Scheduler started — status checks disabled")
 
 
 def reschedule_status_checks(interval_seconds: int) -> None:
@@ -300,7 +304,7 @@ def set_service_checks_enabled(enabled: bool) -> None:
     if not scheduler.running:
         return
     if enabled and not settings.status_checker_enabled:
-        logger.info("Service checks stay off: STATUS_CHECKER_ENABLED=false")
+        logger.info("Service checks stay off: the status checker is disabled")
         return
     job = scheduler.get_job("service_checks")
     if enabled and not job:
@@ -309,6 +313,31 @@ def set_service_checks_enabled(enabled: bool) -> None:
     elif not enabled and job:
         scheduler.remove_job("service_checks")
         logger.info("Service checks disabled")
+
+
+def set_status_checks_enabled(enabled: bool) -> None:
+    """Add or remove the master switch's jobs on the running scheduler.
+
+    Off removes both the status and the service-check job at once, whatever the
+    service sub-toggle says; on honours the stored sub-toggle. Each job is
+    checked before it is added or removed, so repeated saves cannot register a
+    duplicate id. The importer sync jobs are separate and stay untouched.
+    """
+    if not scheduler.running:
+        return
+    if enabled:
+        if not scheduler.get_job("status_checks"):
+            _add_status_check_job()
+            logger.info("Status checks enabled — every %ds", settings.status_checker_interval)
+        if settings.service_check_enabled and not scheduler.get_job("service_checks"):
+            _add_service_check_job()
+    else:
+        if scheduler.get_job("status_checks"):
+            scheduler.remove_job("status_checks")
+            logger.info("Status checks disabled")
+        if scheduler.get_job("service_checks"):
+            scheduler.remove_job("service_checks")
+            logger.info("Service checks removed with the status checker")
 
 
 def reschedule_sync(kind: str, interval_seconds: int) -> None:

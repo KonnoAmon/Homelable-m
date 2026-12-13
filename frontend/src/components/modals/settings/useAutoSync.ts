@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { apiErrorDetail } from '@/utils/apiError'
 import { IMPORTER, type ImporterKey } from '@/utils/importers'
@@ -64,6 +64,9 @@ export interface AutoSync<C extends SyncConfig, E extends object> extends AutoSy
   setExtra: (update: (e: E) => E) => void
   /** Persist the activation, the (clamped) interval and the extras. No-op until loaded. */
   save: () => Promise<void>
+  /** Reload this importer's config — after a connection save, so its
+   *  readiness and saved activation apply without reopening Settings. */
+  reload: () => Promise<void>
 }
 
 export function useAutoSync<C extends SyncConfig, R, E extends object>(
@@ -75,18 +78,32 @@ export function useAutoSync<C extends SyncConfig, R, E extends object>(
   const [interval, setInterval] = useState(3600)
   const [extra, setExtraState] = useState<E>(spec.initial)
   const [syncing, setSyncing] = useState(false)
+  // A connection save can reload while the first request is still in flight;
+  // the newest answer wins so stale readiness never overwrites it.
+  const requestId = useRef(0)
+
+  const reload = useCallback(async () => {
+    if (STANDALONE) return
+    const id = ++requestId.current
+    try {
+      const res = await spec.api.getConfig()
+      if (id !== requestId.current) return
+      setConfig(res.data)
+      setEnabled(res.data.sync_enabled)
+      setInterval(res.data.sync_interval)
+      setExtraState(spec.extra(res.data))
+    } catch {
+      if (id !== requestId.current) return
+      // Importer unconfigured (or the connection was cleared): hide the
+      // controls but keep the title row so it can be configured again.
+      setConfig(null)
+    }
+  }, [spec])
 
   useEffect(() => {
     if (!open || STANDALONE) return
-    spec.api.getConfig()
-      .then((res) => {
-        setConfig(res.data)
-        setEnabled(res.data.sync_enabled)
-        setInterval(res.data.sync_interval)
-        setExtraState(spec.extra(res.data))
-      })
-      .catch(() => {/* importer not configured: its section stays hidden */})
-  }, [open, spec])
+    void reload()
+  }, [open, reload])
 
   const syncNow = async () => {
     setSyncing(true)
@@ -114,6 +131,6 @@ export function useAutoSync<C extends SyncConfig, R, E extends object>(
 
   return {
     config, enabled, setEnabled, interval, setInterval,
-    extra, setExtra: setExtraState, syncing, syncNow, save,
+    extra, setExtra: setExtraState, syncing, syncNow, save, reload,
   }
 }

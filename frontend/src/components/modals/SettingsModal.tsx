@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { settingsApi } from '@/api/client'
@@ -33,8 +33,13 @@ import {
 } from '@/utils/hoverHighlightSettings'
 import { useLocale } from '@/lib/locale'
 import { settingsMessages } from '@/i18n/upstreamSync'
+import { liveSettingsMessages } from '@/i18n/liveSettings'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
+
+const MIN_STATUS_INTERVAL = 10
+const MAX_STATUS_INTERVAL = 3600
+const MIN_SERVICE_INTERVAL = 30
 
 interface SettingsModalProps {
   open: boolean
@@ -79,14 +84,19 @@ function SourcePicker<K extends string>({
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const locale = useLocale()
   const t = settingsMessages[locale]
+  const live = liveSettingsMessages[locale]
   const unifiSources = UNIFI_SOURCES.map(({ key }) => ({ key, ...t.unifiSources[key] }))
   const omadaSources = OMADA_SOURCES.map(({ key }) => ({ key, ...t.omadaSources[key] }))
   const [interval, setIntervalValue] = useState(60)
   const [serviceCheckEnabled, setServiceCheckEnabled] = useState(false)
   const [serviceInterval, setServiceInterval] = useState(300)
-  // STATUS_CHECKER_ENABLED=false on the server: no check job runs, so the
-  // controls below would change nothing until it is switched back on.
+  // STATUS_CHECKER_ENABLED is the first default; the master switch overrides it
+  // once the server has told us the current value, or the user changes it.
   const [checkerEnabled, setCheckerEnabled] = useState(true)
+  // null = still loading, false = the request failed, true = value known.
+  const [checkerKnown, setCheckerKnown] = useState<boolean | null>(null)
+  const [checkerTouched, setCheckerTouched] = useState(false)
+  const checkerTouchedRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const pm = useAutoSync(open, PROXMOX_SYNC)
   const ur = useAutoSync(open, UNRAID_SYNC)
@@ -104,19 +114,35 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const unifiBlocksSave = !STANDALONE && un.config !== null && !anyUnifiSource
   const anyOmadaSource = Object.values(om.extra.modes).some(Boolean)
   const omadaBlocksSave = !STANDALONE && om.config !== null && !anyOmadaSource
+  // The backend rejects an out-of-range interval with a 422 after the earlier
+  // configs persisted; validate here so Save stays all-or-nothing.
+  const statusIntervalValid =
+    Number.isFinite(interval) && interval >= MIN_STATUS_INTERVAL && interval <= MAX_STATUS_INTERVAL
+  const serviceIntervalValid =
+    Number.isFinite(serviceInterval) && serviceInterval >= MIN_SERVICE_INTERVAL && serviceInterval <= MAX_STATUS_INTERVAL
+  const intervalsValid = statusIntervalValid && serviceIntervalValid
   const hideIp = useCanvasStore((s) => s.hideIp)
   const setHideIp = useCanvasStore((s) => s.setHideIp)
 
   useEffect(() => {
     if (!open || STANDALONE) return
+    // Until this request answers, the server's value is unknown: saving must
+    // not submit the local default and overwrite it.
+    setCheckerKnown(null)
+    setCheckerTouched(false)
+    checkerTouchedRef.current = false
     settingsApi.get()
       .then((res) => {
         setIntervalValue(res.data.interval_seconds)
         setServiceCheckEnabled(res.data.service_check_enabled)
         setServiceInterval(res.data.service_check_interval)
-        setCheckerEnabled(res.data.status_checker_enabled !== false)
+        // A choice made while this request was in flight wins.
+        if (!checkerTouchedRef.current) {
+          setCheckerEnabled(res.data.status_checker_enabled !== false)
+        }
+        setCheckerKnown(true)
       })
-      .catch(() => {/* use default */})
+      .catch(() => {/* keep the defaults; leave the master switch unsaved */ setCheckerKnown(false) })
   }, [open])
 
   useEffect(() => subscribeAlignmentSettings(setAlignment), [])
@@ -142,18 +168,22 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   }
 
   const handleSave = async () => {
-    // Canvas prefs (alignment, hide-IP) persist on change; only the backend
-    // status-check interval needs an API round-trip.
+    // Canvas prefs (alignment, hide-IP) persist on change; the status-check
+    // settings and each loaded auto-sync config need an API round-trip.
     if (STANDALONE) {
       onClose()
       return
     }
+    if (!intervalsValid) return
     setSaving(true)
     try {
       await settingsApi.save({
         interval_seconds: interval,
         service_check_enabled: serviceCheckEnabled,
         service_check_interval: serviceInterval,
+        // Only an explicit choice is submitted: a load failure must never
+        // overwrite the server's master switch with the local default.
+        ...(checkerTouched ? { status_checker_enabled: checkerEnabled } : {}),
       })
       // In turn: one failing stops the rest, and the toast reports it.
       for (const sync of [pm, ur, zb, zw, un, om, ts]) await sync.save()
@@ -168,36 +198,59 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-popover border-border max-w-[calc(100%-2rem)] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="bg-popover border-border max-w-[calc(100%-2rem)] sm:max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle className="text-foreground">{t.settingsTitle}</DialogTitle>
         </DialogHeader>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5 py-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5 py-2 min-h-0 overflow-y-auto">
           {/* Left column */}
           <div className="space-y-5">
           {/* Status checker */}
           {!STANDALONE && (
           <div className="space-y-1.5">
-            <label className="text-xs text-muted-foreground">{t.statusCheckInterval}</label>
-            {!checkerEnabled && (
-              <p className="text-[10px] text-warning leading-tight">
-                {t.statusCheckerDisabled}
-              </p>
+            <label className="flex items-center justify-between gap-2 cursor-pointer">
+              <span className="text-xs text-foreground">{live.statusChecks}</span>
+              <input
+                type="checkbox"
+                checked={checkerEnabled}
+                onChange={(e) => {
+                  setCheckerEnabled(e.target.checked)
+                  checkerTouchedRef.current = true
+                  setCheckerKnown(true)
+                  setCheckerTouched(true)
+                }}
+                className="cursor-pointer accent-primary"
+                aria-label={live.toggleStatusChecks}
+              />
+            </label>
+            {checkerKnown === false && (
+              <p className="text-[10px] text-warning leading-tight">{live.statusCheckerUnknown}</p>
             )}
+            {!checkerEnabled && (
+              <p className="text-[10px] text-warning leading-tight">{live.statusCheckerOff}</p>
+            )}
+
+            <label className="block pt-2 text-xs text-muted-foreground">{t.statusCheckInterval}</label>
             <div className={checkerEnabled ? 'flex items-center gap-2' : 'flex items-center gap-2 opacity-50'}>
               <input
                 type="number"
-                min={10}
-                max={3600}
+                min={MIN_STATUS_INTERVAL}
+                max={MAX_STATUS_INTERVAL}
                 disabled={!checkerEnabled}
                 aria-label={t.statusCheckIntervalAria}
+                aria-invalid={!statusIntervalValid}
                 value={interval}
                 onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) setIntervalValue(v) }}
                 className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none focus:border-primary"
               />
               <span className="text-xs text-muted-foreground">{t.seconds}</span>
             </div>
+            {!statusIntervalValid && (
+              <p className="text-[10px] text-destructive leading-tight" role="alert">
+                {live.intervalOutOfRange(MIN_STATUS_INTERVAL, MAX_STATUS_INTERVAL)}
+              </p>
+            )}
             <p className="text-[10px] text-muted-foreground leading-tight">
               {t.statusCheckHint}
             </p>
@@ -219,16 +272,22 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               <div className="flex items-center gap-2">
                 <input
                   type="number"
-                  min={30}
-                  max={3600}
+                  min={MIN_SERVICE_INTERVAL}
+                  max={MAX_STATUS_INTERVAL}
                   disabled={!checkerEnabled}
                   value={serviceInterval}
                   onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) setServiceInterval(v) }}
                   className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none focus:border-primary"
                   aria-label={t.serviceCheckIntervalAria}
+                  aria-invalid={!serviceIntervalValid}
                 />
                 <span className="text-xs text-muted-foreground">{t.seconds}</span>
               </div>
+              {!serviceIntervalValid && (
+                <p className="text-[10px] text-destructive leading-tight" role="alert">
+                  {live.intervalOutOfRange(MIN_SERVICE_INTERVAL, MAX_STATUS_INTERVAL)}
+                </p>
+              )}
               <p className="text-[10px] text-muted-foreground leading-tight">
                 {t.serviceCheckHint}
               </p>
@@ -343,7 +402,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
           {/* Right column */}
           <div className="space-y-5">
-          {/* Git sync — reads GIT_SYNC_* and runs a push; nothing to save. */}
+          {/* Git sync — connection edited in its own dialog; runs a push. */}
           {!STANDALONE && <GitSyncSettings />}
 
           {/* Importer auto-sync. Each renders once its config has loaded. */}
@@ -351,8 +410,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="zigbee"
             sync={zb}
             ready={zb.config?.host_configured ?? false}
-            missing={<>{t.noMqttHostPrefix}<span className="font-mono">ZIGBEE_MQTT_HOST</span>{t.noMqttHostSuffix}</>}
+            missing={live.notConnected(IMPORTER.zigbee.name)}
             description={t.zigbeeDescription}
+            onApplied={zb.reload}
+            showWhenUnloaded={!STANDALONE}
           >
             <SyncOption
               label={t.zigbeeMeshLinks}
@@ -368,24 +429,23 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="zwave"
             sync={zw}
             ready={zw.config?.host_configured ?? false}
-            missing={<>{t.noMqttHostPrefix}<span className="font-mono">ZWAVE_MQTT_HOST</span>{t.noMqttHostSuffix}</>}
+            missing={live.notConnected(IMPORTER.zwave.name)}
             description={t.zwaveDescription}
+            onApplied={zw.reload}
+            showWhenUnloaded={!STANDALONE}
           />
 
           <AutoSyncSection
             importer="proxmox"
             sync={pm}
             ready={pm.config?.token_configured ?? false}
-            missing={<>
-              {t.proxmoxNoTokenPrefix}<span className="font-mono">PROXMOX_TOKEN_ID</span>{t.proxmoxNoTokenAnd}
-              <span className="font-mono">PROXMOX_TOKEN_SECRET</span>{t.proxmoxNoTokenOr}
-              <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxNoTokenSuffix}
-            </>}
+            missing={live.notConnected(IMPORTER.proxmox.name)}
             description={t.proxmoxDescription}
-            syncNote={t.proxmoxReSyncHint}
+            onApplied={pm.reload}
+            showWhenUnloaded={!STANDALONE}
             syncBlocked={pm.config && !pm.config.host && (pm.config.endpoints ?? []).length === 0 ? (
               <p className="text-[10px] text-warning leading-tight pt-1">
-                {t.proxmoxSetHostPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxSetHostSuffix}
+                {live.proxmoxNoServer}
               </p>
             ) : undefined}
           >
@@ -400,10 +460,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     </li>
                   ))}
                 </ul>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  {t.proxmoxServersFromPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxServersFromAnd}
-                  <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxServersFromSuffix}
-                </p>
               </div>
             )}
           </AutoSyncSection>
@@ -412,12 +468,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="unraid"
             sync={ur}
             ready={Boolean(ur.config?.api_key_configured && ur.config.host)}
-            missing={<>
-              {t.unraidNoServerPrefix}<span className="font-mono">UNRAID_HOST</span>{t.unraidNoServerAnd}
-              <span className="font-mono">UNRAID_API_KEY</span>{t.unraidNoServerSuffix}
-            </>}
+            missing={live.notConnected(IMPORTER.unraid.name)}
             toggleLabel={t.unraidAutoSyncInventory}
             description={t.unraidDescription}
+            onApplied={ur.reload}
+            showWhenUnloaded={!STANDALONE}
           >
             <SyncOption
               label={t.includeStopped}
@@ -432,15 +487,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="unifi"
             sync={un}
             ready={un.config?.credentials_configured ?? false}
-            missing={<>
-              {t.unifiNoCredsPrefix}<span className="font-mono">UNIFI_API_KEY</span>{t.unifiNoCredsOr}
-              <span className="font-mono">UNIFI_USER</span>{t.unifiNoCredsAnd}
-              <span className="font-mono">UNIFI_PASS</span>{t.unifiNoCredsSuffix}
-            </>}
+            missing={live.notConnected(IMPORTER.unifi.name)}
             syncDisabled={!anyUnifiSource}
+            onApplied={un.reload}
+            showWhenUnloaded={!STANDALONE}
             syncBlocked={un.config && !un.config.host ? (
               <p className="text-[10px] text-warning leading-tight pt-1">
-                {t.unifiSetHostPrefix}<span className="font-mono">UNIFI_HOST</span>{t.unifiSetHostSuffix}
+                {live.unifiNoHost}
               </p>
             ) : undefined}
           >
@@ -457,12 +510,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="omada"
             sync={om}
             ready={Boolean(om.config?.credentials_configured && om.config.url)}
-            missing={<>
-              {t.omadaNoControllerPrefix}<span className="font-mono">OMADA_URL</span>{t.omadaNoControllerComma}
-              <span className="font-mono">OMADA_CLIENT_ID</span>{t.omadaNoControllerAnd}
-              <span className="font-mono">OMADA_CLIENT_SECRET</span>{t.omadaNoControllerSuffix}
-            </>}
+            missing={live.notConnected(IMPORTER.omada.name)}
             syncDisabled={!anyOmadaSource}
+            onApplied={om.reload}
+            showWhenUnloaded={!STANDALONE}
           >
             <SourcePicker
               sources={omadaSources}
@@ -477,13 +528,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             importer="tailscale"
             sync={ts}
             ready={ts.config?.credentials_configured ?? false}
-            missing={<>
-              {t.tailscaleNoCredentialPrefix}<span className="font-mono">TAILSCALE_OAUTH_CLIENT_ID</span>{t.tailscaleNoCredentialAnd}
-              <span className="font-mono">TAILSCALE_OAUTH_CLIENT_SECRET</span>{t.tailscaleNoCredentialOr}
-              <span className="font-mono">TAILSCALE_API_KEY</span>{t.tailscaleNoCredentialSuffix}
-            </>}
+            missing={live.notConnected(IMPORTER.tailscale.name)}
             toggleLabel={t.tailscaleAutoSyncInventory}
-            syncNote={t.tailscaleSyncNote}
+            onApplied={ts.reload}
+            showWhenUnloaded={!STANDALONE}
           >
             {/* The filters apply to auto-sync and to Re-sync now, not to the
                 import modal, which asks each time. */}
@@ -513,10 +561,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           <Button variant="ghost" onClick={onClose}>{t.cancel}</Button>
           <Button
             onClick={handleSave}
-            disabled={saving || unifiBlocksSave || omadaBlocksSave}
+            disabled={saving || unifiBlocksSave || omadaBlocksSave || !intervalsValid}
             title={
               unifiBlocksSave ? t.saveBlockedTitle
                 : omadaBlocksSave ? t.saveBlockedOmadaTitle
+                : !intervalsValid ? live.intervalOutOfRange(
+                  statusIntervalValid ? MIN_SERVICE_INTERVAL : MIN_STATUS_INTERVAL,
+                  MAX_STATUS_INTERVAL,
+                )
                 : undefined
             }
             style={{ background: '#00d4ff', color: '#0d1117' }}

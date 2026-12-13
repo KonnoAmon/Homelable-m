@@ -3,45 +3,63 @@ import { Button } from '@/components/ui/button'
 import { IMPORTER, type ImporterKey } from '@/utils/importers'
 import { useLocale } from '@/lib/locale'
 import { settingsMessages } from '@/i18n/upstreamSync'
+import { liveSettingsMessages } from '@/i18n/liveSettings'
+import { ConnectionEditor } from './ConnectionEditor'
 import { MAX_SYNC_INTERVAL, MIN_SYNC_INTERVAL, type AutoSyncControls } from './useAutoSync'
 
 interface AutoSyncSectionProps {
   importer: ImporterKey
   sync: AutoSyncControls
-  /** The server env holds what the auto-sync needs. */
+  /** The saved connection holds what the auto-sync needs. */
   ready: boolean
-  /** What to set in the server .env, shown instead of the controls when not `ready`. */
+  /** Shown instead of the controls when not `ready`. */
   missing: ReactNode
   /** Default: "Auto-sync <name> inventory". */
   toggleLabel?: string
   description?: string
   /** Importer-specific options; they apply to auto-sync and Re-sync now alike. */
   children?: ReactNode
-  /** Shown instead of Re-sync now when the env cannot run one (e.g. no host). */
+  /** Shown instead of Re-sync now when the connection cannot run one (e.g. no host). */
   syncBlocked?: ReactNode
   /** Re-sync now is greyed out (e.g. no source selected). */
   syncDisabled?: boolean
   syncNote?: string
+  /** Reload this importer's config after its connection is saved. */
+  onApplied?: () => Promise<void>
+  /** Keep the title row and its connection editor visible even when the
+   *  importer's config could not be loaded, so an unconnected source can still
+   *  be configured. Default: hide the whole section (standalone, tests). */
+  showWhenUnloaded?: boolean
 }
 
+const NOOP_APPLIED = () => Promise.resolve()
+
 /**
- * One importer's auto-sync controls in Settings. Connection config is env-only,
- * so this toggles the scheduled activation, sets its interval and offers an
- * immediate re-sync. Renders nothing until the importer's config has loaded.
+ * One importer's auto-sync controls in Settings. Its connection is edited in
+ * the ConnectionEditor on the title row; this toggles the scheduled
+ * activation, sets its interval and offers an immediate re-sync. Hidden until
+ * the config loads, unless the parent asks to keep the row for configuring an
+ * unconnected source.
  */
 export function AutoSyncSection({
   importer, sync, ready, missing, toggleLabel, description, children,
-  syncBlocked, syncDisabled, syncNote,
+  syncBlocked, syncDisabled, syncNote, onApplied, showWhenUnloaded,
 }: AutoSyncSectionProps) {
   const locale = useLocale()
   const t = settingsMessages[locale]
-  if (!sync.config) return null
+  const live = liveSettingsMessages[locale]
+  if (!sync.config && !showWhenUnloaded) return null
   const { name, accent } = IMPORTER[importer]
   return (
     <div className="pt-3 border-t border-border space-y-2">
-      <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.autoSyncTitle(name)}</span>
-      {!ready ? (
-        <p className="text-[10px] text-warning leading-tight">{missing}</p>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-xs font-medium text-muted-foreground uppercase tracking-wider">
+          {t.autoSyncTitle(name)}
+        </span>
+        <ConnectionEditor kind={importer} configured={ready} onApplied={onApplied ?? NOOP_APPLIED} />
+      </div>
+      {!sync.config || !ready ? (
+        <p className="text-[10px] text-muted-foreground leading-tight">{missing}</p>
       ) : (
         <>
           <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -83,7 +101,7 @@ export function AutoSyncSection({
               >
                 {sync.syncing ? t.syncing : t.reSyncNow}
               </Button>
-              <span className="text-[10px] text-muted-foreground leading-tight">{syncNote ?? t.meshReSyncHint}</span>
+              <span className="text-[10px] text-muted-foreground leading-tight">{syncNote ?? live.reSyncHint}</span>
             </div>
           )}
         </>

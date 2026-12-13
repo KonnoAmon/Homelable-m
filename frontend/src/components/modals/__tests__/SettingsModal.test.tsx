@@ -3,6 +3,15 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { SettingsModal } from '../SettingsModal'
 
 vi.mock('sonner', async () => (await import('@/test/mocks')).mockSonner())
+vi.mock('@/components/modals/settings/ConnectionEditor', () => ({
+  ConnectionEditor: ({
+    kind, configured, onApplied,
+  }: { kind: string; configured: boolean; onApplied: () => Promise<void> }) => (
+    <button type="button" aria-label={`Open ${kind} connection`} onClick={() => { void onApplied() }}>
+      {configured ? 'Edit' : 'Configure'} {kind}
+    </button>
+  ),
+}))
 vi.mock('@/api/client', () => ({
   settingsApi: {
     get: vi.fn(),
@@ -160,10 +169,11 @@ describe('SettingsModal', () => {
     })
   })
 
-  it('shows that status checks are off server-side and disables their controls', async () => {
+  it('shows the status-check master switch off and disables its controls', async () => {
     vi.mocked(settingsApi.get).mockResolvedValue({ data: { interval_seconds: 60, service_check_enabled: true, service_check_interval: 300, status_checker_enabled: false } } as never)
     render(<SettingsModal open onClose={vi.fn()} />)
-    expect(await screen.findByText(/STATUS_CHECKER_ENABLED=false/)).toBeDefined()
+    expect(await screen.findByText(/Status checks are off/)).toBeDefined()
+    expect((screen.getByLabelText('Toggle status checks') as HTMLInputElement).checked).toBe(false)
     expect((screen.getByLabelText('Status check interval') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Toggle per-service status checks') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Service check interval') as HTMLInputElement).disabled).toBe(true)
@@ -174,17 +184,53 @@ describe('SettingsModal', () => {
     render(<SettingsModal open onClose={vi.fn()} />)
     await waitFor(() => expect(settingsApi.get).toHaveBeenCalledOnce())
     await screen.findByDisplayValue('300')
-    expect(screen.queryByText(/STATUS_CHECKER_ENABLED=false/)).toBeNull()
+    expect(screen.queryByText(/Status checks are off/)).toBeNull()
+    expect((screen.getByLabelText('Toggle status checks') as HTMLInputElement).checked).toBe(true)
     expect((screen.getByLabelText('Status check interval') as HTMLInputElement).disabled).toBe(false)
     expect((screen.getByLabelText('Toggle per-service status checks') as HTMLInputElement).disabled).toBe(false)
   })
 
-  it('shows a PROXMOX_HOST hint instead of the button when host is unset', async () => {
+  it('submits the status-check master switch only after the user changes it', async () => {
+    vi.mocked(settingsApi.get).mockResolvedValue({ data: { interval_seconds: 60, service_check_enabled: false, service_check_interval: 300, status_checker_enabled: true } } as never)
+    render(<SettingsModal open onClose={vi.fn()} />)
+    const toggle = await screen.findByLabelText('Toggle status checks') as HTMLInputElement
+    await waitFor(() => expect(toggle.checked).toBe(true))
+
+    fireEvent.click(toggle)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(settingsApi.save).toHaveBeenCalledWith({
+      interval_seconds: 60,
+      service_check_enabled: false,
+      service_check_interval: 300,
+      status_checker_enabled: false,
+    }))
+  })
+
+  it('never overwrites the master switch when its current value could not be loaded', async () => {
+    vi.mocked(settingsApi.get).mockRejectedValue(new Error('network'))
+    render(<SettingsModal open onClose={vi.fn()} />)
+    await waitFor(() => expect(settingsApi.get).toHaveBeenCalledOnce())
+    expect(await screen.findByText(/current setting could not be loaded/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(settingsApi.save).toHaveBeenCalledOnce())
+    expect(vi.mocked(settingsApi.save).mock.calls[0][0]).not.toHaveProperty('status_checker_enabled')
+  })
+
+  it('refuses to save an out-of-range status-check interval', async () => {
+    render(<SettingsModal open onClose={vi.fn()} />)
+    const input = await screen.findByDisplayValue('60')
+    fireEvent.change(input, { target: { value: '5' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter 10 to 3600 seconds.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('asks for a server in the connection instead of showing the button when host is unset', async () => {
     vi.mocked(proxmoxApi.getConfig).mockResolvedValue({
       data: { host: '', port: 8006, verify_tls: true, sync_enabled: false, sync_interval: 3600, token_configured: true },
     } as never)
     render(<SettingsModal open onClose={vi.fn()} />)
-    await screen.findByText('PROXMOX_HOST')
+    expect(await screen.findByText('Add a server in the connection to run a manual re-sync.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Re-sync now' })).toBeNull()
   })
 
@@ -205,7 +251,7 @@ describe('SettingsModal', () => {
     expect(within(items[1]).getByText('lab2')).toBeInTheDocument()
   })
 
-  it('offers Re-sync now when only PROXMOX_ENDPOINTS is configured', async () => {
+  it('offers Re-sync now when only extra Proxmox endpoints are configured', async () => {
     vi.mocked(proxmoxApi.getConfig).mockResolvedValue({
       data: {
         host: '', port: 8006, verify_tls: true, sync_enabled: false, sync_interval: 3600, token_configured: true,
@@ -214,7 +260,7 @@ describe('SettingsModal', () => {
     } as never)
     render(<SettingsModal open onClose={vi.fn()} />)
     expect(await screen.findByRole('button', { name: 'Re-sync now' })).toBeInTheDocument()
-    expect(screen.queryByText(/to enable manual re-sync/)).toBeNull()
+    expect(screen.queryByText('Add a server in the connection to run a manual re-sync.')).toBeNull()
   })
 
   it('hydrates the Zigbee mesh-links opt-in and persists a change on Save', async () => {
@@ -280,11 +326,12 @@ describe('SettingsModal — UniFi', () => {
     },
   })
 
-  it('offers an API key as the other way to configure credentials', async () => {
+  it('points to the connection editor when the controller is not connected', async () => {
     vi.mocked(unifiApi.getConfig).mockResolvedValue(config({ credentials_configured: false }) as never)
     render(<SettingsModal open onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('UniFi auto-sync')).toBeInTheDocument())
-    expect(screen.getByText('UNIFI_API_KEY')).toBeInTheDocument()
+    expect(screen.getByText(/UniFi is not connected yet/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Open unifi connection')).toBeInTheDocument()
   })
 
   it('persists the import modes the user ticked', async () => {
@@ -497,39 +544,39 @@ describe('SettingsModal - Tailscale', () => {
  *  hidden until loaded) is tested once in settings/__tests__. */
 const SYNC_CASES = [
   {
-    name: 'Proxmox', api: () => proxmoxApi, hint: 'PROXMOX_TOKEN_ID', synced: { data: [] }, toast: 'Proxmox sync started',
+    kind: 'proxmox', name: 'Proxmox', api: () => proxmoxApi, synced: { data: [] }, toast: 'Proxmox sync started',
     ready: { token_configured: true, host: 'pve', port: 8006, verify_tls: true, endpoints: [] },
     unready: { token_configured: false, host: '', port: 8006, verify_tls: true, endpoints: [] },
   },
   {
-    name: 'Unraid', api: () => unraidApi, hint: 'UNRAID_API_KEY', synced: { data: {} }, toast: 'Unraid sync started',
+    kind: 'unraid', name: 'Unraid', api: () => unraidApi, synced: { data: {} }, toast: 'Unraid sync started',
     ready: { host: 'tower', api_key_configured: true, include_offline: true },
     unready: { host: '', api_key_configured: false, include_offline: true },
   },
   {
-    name: 'Zigbee', api: () => zigbeeApi, hint: 'ZIGBEE_MQTT_HOST', synced: { data: {} }, toast: 'Zigbee sync started',
+    kind: 'zigbee', name: 'Zigbee', api: () => zigbeeApi, synced: { data: {} }, toast: 'Zigbee sync started',
     ready: { host_configured: true, include_mesh_links: false },
     unready: { host_configured: false, include_mesh_links: false },
   },
   {
-    name: 'Z-Wave', api: () => zwaveApi, hint: 'ZWAVE_MQTT_HOST', synced: { data: {} }, toast: 'Z-Wave sync started',
+    kind: 'zwave', name: 'Z-Wave', api: () => zwaveApi, synced: { data: {} }, toast: 'Z-Wave sync started',
     ready: { host_configured: true },
     unready: { host_configured: false },
   },
   {
-    name: 'UniFi', api: () => unifiApi, hint: 'UNIFI_API_KEY',
+    kind: 'unifi', name: 'UniFi', api: () => unifiApi,
     synced: { data: { infra_count: 4, client_count: 1 } }, toast: 'UniFi sync done — 4 device(s), 1 client(s)',
     ready: { host: 'unifi', credentials_configured: true, modes: { infrastructure: true, known_clients: false, active_clients: false } },
     unready: { host: '', credentials_configured: false, modes: { infrastructure: true, known_clients: false, active_clients: false } },
   },
   {
-    name: 'Omada', api: () => omadaApi, hint: 'OMADA_CLIENT_SECRET',
+    kind: 'omada', name: 'Omada', api: () => omadaApi,
     synced: { data: { infra_count: 3, client_count: 7 } }, toast: 'Omada sync done — 3 device(s), 7 client(s)',
     ready: { url: 'https://omada.lan', credentials_configured: true, modes: { infrastructure: true, clients: false } },
     unready: { url: '', credentials_configured: false, modes: { infrastructure: true, clients: false } },
   },
   {
-    name: 'Tailscale', api: () => tailscaleApi, hint: 'TAILSCALE_API_KEY',
+    kind: 'tailscale', name: 'Tailscale', api: () => tailscaleApi,
     synced: { data: { device_count: 7, online_count: 6 } }, toast: 'Tailscale sync done — 7 device(s), 6 online',
     ready: { tailnet: '-', credentials_configured: true, include_shared: false, tags: [] },
     unready: { tailnet: '-', credentials_configured: false, include_shared: false, tags: [] },
@@ -567,10 +614,47 @@ describe.each(SYNC_CASES)('SettingsModal — $name auto-sync', (c) => {
     expect(c.api().syncNow).toHaveBeenCalledOnce()
   })
 
-  it('names the env to set instead of the controls when the server lacks it', async () => {
+  it('offers the connection editor instead of the controls when the source is not connected', async () => {
     loaded(c.unready)
     render(<SettingsModal open onClose={vi.fn()} />)
-    expect(await screen.findByText(c.hint)).toBeInTheDocument()
+    expect(await screen.findByText(new RegExp(`${c.name} is not connected yet`))).toBeInTheDocument()
+    expect(screen.getByLabelText(`Open ${c.kind} connection`)).toBeInTheDocument()
     expect(screen.queryByLabelText(`Toggle ${c.name} auto-sync`)).toBeNull()
+  })
+})
+
+describe('SettingsModal — connection editors', () => {
+  it('offers one editor for Git and every auto-sync source', async () => {
+    vi.clearAllMocks()
+    vi.mocked(settingsApi.get).mockResolvedValue({ data: { interval_seconds: 60, service_check_enabled: false, service_check_interval: 300 } } as never)
+    for (const c of SYNC_CASES) {
+      vi.mocked(c.api().getConfig).mockResolvedValue({
+        data: { sync_enabled: false, sync_interval: 3600, ...c.ready },
+      } as never)
+    }
+    render(<SettingsModal open onClose={vi.fn()} />)
+
+    expect(await screen.findByLabelText('Open git connection')).toBeInTheDocument()
+    for (const c of SYNC_CASES) {
+      expect(await screen.findByLabelText(`Open ${c.kind} connection`)).toBeInTheDocument()
+    }
+  })
+})
+
+describe('SettingsModal — auto-sync connection reload', () => {
+  it('reloads only the saved source config after a connection change', async () => {
+    vi.clearAllMocks()
+    vi.mocked(settingsApi.get).mockResolvedValue({ data: { interval_seconds: 60, service_check_enabled: false, service_check_interval: 300 } } as never)
+    for (const c of SYNC_CASES) {
+      vi.mocked(c.api().getConfig).mockResolvedValue({
+        data: { sync_enabled: false, sync_interval: 3600, ...c.ready },
+      } as never)
+    }
+    render(<SettingsModal open onClose={vi.fn()} />)
+
+    const zigbee = await screen.findByLabelText('Open zigbee connection')
+    fireEvent.click(zigbee)
+    await waitFor(() => expect(zigbeeApi.getConfig).toHaveBeenCalledTimes(2))
+    expect(proxmoxApi.getConfig).toHaveBeenCalledTimes(1)
   })
 })

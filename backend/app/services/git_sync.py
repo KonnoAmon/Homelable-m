@@ -24,12 +24,13 @@ Layout, under `GIT_SYNC_PATH` (the repository root when empty):
 The four top folders are rewritten whole; nothing else is touched, so the
 repository can be shared. Embedded uploads are relinked to `_media/` so the
 repository renders on its own; `canvas.json` keeps the raw URLs. The working
-copy is a cache, reset to the remote branch before every sync.
+copy is a cache, reset to the remote branch before every sync — and rebuilt
+when the configured repository changes, so nothing from the old one is reused.
 
 Every file an earlier sync wrote keeps its exact bytes: the data added later
 lands in files of its own, listed in the manifest's `contents`, so a repository
-pushed before them only gains files. Nothing from `.env` (the git credentials
-included) is ever written. Everything else is: with GIT_SYNC_MASK_PASSWORDS on,
+pushed before them only gains files. No server configuration (the git
+credentials included) is ever written. Everything else is: with GIT_SYNC_MASK_PASSWORDS on,
 the password inside a `scheme://user:password@` URL of a diagram, the inventory
 or the document settings is masked, and the manifest's `redactions` says so,
 so an import can warn that those values are not in the backup.
@@ -39,12 +40,15 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 import shlex
 import shutil
 import subprocess
-from collections.abc import Mapping
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -105,8 +109,15 @@ VOLATILE_LINK_KEYS = frozenset({"id", "lqi", "discovered_at"})
 # masked too far (the host with it) — the safe side of the ambiguity.
 _URL_PASSWORD = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/]*@")
 MASK = "***"
+# An inline SSH key can surface in a git/ssh error as an arbitrary fragment that
+# exact-string masking cannot catch, so the whole text is replaced instead.
+INLINE_KEY_ERROR = (
+    "the git command failed; its output is hidden because an inline SSH key is configured"
+)
 
 GIT_TIMEOUT = 120  # seconds, per git command
+
+logger = logging.getLogger(__name__)
 
 README_TEXT = """# Homelab documentation
 
@@ -153,6 +164,48 @@ class GitSyncConfig:
         if self.ssh_key:
             return "ssh"
         return "none"
+
+
+def ssh_key_is_inline(value: str) -> bool:
+    """True when `GIT_SYNC_SSH_KEY` holds the private key itself, not a path to it.
+
+    The UI can only send the key text; a deployment may still point the setting
+    at a key file on disk. Only a PEM/OpenSSH private-key body counts as inline:
+    a path never contains a private-key header.
+    """
+    text = (value or "").strip()
+    return "-----BEGIN " in text and "PRIVATE KEY-----" in text
+
+
+@contextmanager
+def ssh_identity(cfg: GitSyncConfig) -> Iterator[str]:
+    """The `-i` argument for git, valid for the duration of one sync.
+
+    A configured path is used as is (the env-style setting). An inline key is
+    written to a fresh 0600 file, which is removed on success and on failure:
+    the key never lives in the working copy nor in a long-lived temp file.
+    """
+    key = cfg.ssh_key or ""
+    if not key:
+        yield ""
+        return
+    if not ssh_key_is_inline(key):
+        yield key
+        return
+    fd, name = tempfile.mkstemp(prefix="homelable-ssh-", suffix=".key")
+    path = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(key if key.endswith("\n") else key + "\n")
+        os.chmod(path, 0o600)
+        yield str(path)
+    finally:
+        try:
+            path.unlink()
+        except OSError as exc:
+            # Only the path is logged, never the key.
+            if not isinstance(exc, FileNotFoundError):
+                logger.warning("git sync: could not remove the temporary SSH key")
 
 
 @dataclass(frozen=True)
@@ -470,21 +523,32 @@ def _secrets(cfg: GitSyncConfig) -> list[str]:
     userinfo = urlsplit(cfg.repo_url).netloc.rpartition("@")[0]
     if userinfo:
         out.append(userinfo)
+    if ssh_key_is_inline(cfg.ssh_key):
+        # A git/ssh error must never echo the key, whole or line by line.
+        out.append(cfg.ssh_key.strip())
+        out.extend(line.strip() for line in cfg.ssh_key.splitlines() if len(line.strip()) >= 16)
     return [s for s in out if s]
 
 
 def scrub(text: str, cfg: GitSyncConfig) -> str:
-    """Remove every credential from a git message before it reaches a user."""
+    """Remove every credential from a git message before it reaches a user.
+
+    An inline SSH key is withheld whole: a git/ssh error may quote any fragment
+    of it, which exact-string replacement would leave in place.
+    """
+    if ssh_key_is_inline(cfg.ssh_key):
+        return INLINE_KEY_ERROR
     for secret in _secrets(cfg):
         text = text.replace(secret, "***")
     return text
 
 
-def git_env(cfg: GitSyncConfig, known_hosts: Path) -> dict[str, str]:
+def git_env(cfg: GitSyncConfig, known_hosts: Path, identity: str | None = None) -> dict[str, str]:
     """The environment every git command runs in, inheriting no `GIT_*` variable.
 
     The token goes through `GIT_CONFIG_*` as an `http.extraHeader` — never on the
-    command line nor in `.git/config`. Git never prompts.
+    command line nor in `.git/config`. Git never prompts. `identity` is the
+    temporary key file a sync materialised, or the configured path when omitted.
     """
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -494,11 +558,13 @@ def git_env(cfg: GitSyncConfig, known_hosts: Path) -> dict[str, str]:
         env["GIT_CONFIG_COUNT"] = "1"
         env["GIT_CONFIG_KEY_0"] = "http.extraHeader"
         env["GIT_CONFIG_VALUE_0"] = f"Authorization: Basic {basic}"
-    if cfg.ssh_key:
+    if identity is None:
+        identity = "" if ssh_key_is_inline(cfg.ssh_key) else cfg.ssh_key
+    if identity:
         env["GIT_SSH_COMMAND"] = " ".join(
             [
                 "ssh",
-                "-i", shlex.quote(cfg.ssh_key),
+                "-i", shlex.quote(identity),
                 "-o", "IdentitiesOnly=yes",
                 "-o", "BatchMode=yes",
                 # First contact pins the host key; a changed one then fails.
@@ -547,14 +613,38 @@ def _reset_workdir(workdir: Path) -> None:
     workdir.mkdir(parents=True)
 
 
+def _origin_marker(workdir: Path) -> Path:
+    # Inside `.git`, so a reset of the working copy removes it too.
+    return workdir / ".git" / "homelable-origin"
+
+
+def _remembered_origin(workdir: Path) -> str | None:
+    try:
+        return _origin_marker(workdir).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def _remember_origin(workdir: Path, url: str) -> None:
+    try:
+        _origin_marker(workdir).write_text(url + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise GitSyncError("Could not record the git remote in the working copy") from exc
+
+
 def _checkout_remote(git: _Git, cfg: GitSyncConfig) -> None:
     """Make the working copy exactly the remote branch — or empty, if it has none."""
     workdir = git.workdir
+    remote = public_url(cfg.repo_url)
+    # A different repository must not inherit the previous clone's commits,
+    # config or working tree (a same-named branch could look unchanged).
+    if (workdir / ".git").is_dir() and _remembered_origin(workdir) != remote:
+        _reset_workdir(workdir)
     if not (workdir / ".git").is_dir():
         _reset_workdir(workdir)
         git("init", "-q")
     # Credentials-free: any user:password in the URL travels in the auth header.
-    git("config", "remote.origin.url", public_url(cfg.repo_url))
+    git("config", "remote.origin.url", remote)
 
     heads = git("ls-remote", "--heads", "origin", f"refs/heads/{cfg.branch}").stdout.strip()
     if heads:
@@ -566,8 +656,9 @@ def _checkout_remote(git: _Git, cfg: GitSyncConfig) -> None:
         # New branch or empty repository: never start from a failed push's commit.
         _reset_workdir(workdir)
         git("init", "-q")
-        git("config", "remote.origin.url", public_url(cfg.repo_url))
+        git("config", "remote.origin.url", remote)
         git("symbolic-ref", "HEAD", f"refs/heads/{cfg.branch}")
+    _remember_origin(workdir, remote)
 
 
 def _write_tree(root: Path, files: dict[str, bytes]) -> None:
@@ -597,38 +688,40 @@ def push(
 ) -> SyncResult:
     """Commit `files` under the sync path and push them. Blocking."""
     subdir = sync_subdir(cfg.path)
-    git = _Git(cfg, workdir, git_env(cfg, known_hosts))
     workdir.mkdir(parents=True, exist_ok=True)
-    _checkout_remote(git, cfg)
+    # An inline key only exists as a 0600 file for the duration of this sync.
+    with ssh_identity(cfg) as identity:
+        git = _Git(cfg, workdir, git_env(cfg, known_hosts, identity))
+        _checkout_remote(git, cfg)
 
-    root = workdir / subdir if subdir else workdir
-    if root.is_symlink() or not root.resolve().is_relative_to(workdir.resolve()):
-        raise GitSyncError(f"GIT_SYNC_PATH {cfg.path!r} must be a folder inside the repository")
-    root.mkdir(parents=True, exist_ok=True)
-    _write_tree(root, files)
+        root = workdir / subdir if subdir else workdir
+        if root.is_symlink() or not root.resolve().is_relative_to(workdir.resolve()):
+            raise GitSyncError(f"GIT_SYNC_PATH {cfg.path!r} must be a folder inside the repository")
+        root.mkdir(parents=True, exist_ok=True)
+        _write_tree(root, files)
 
-    git("add", "-A", "--", subdir or ".")
-    changed = [
-        line for line in git("diff", "--cached", "--name-only").stdout.splitlines() if line.strip()
-    ]
-    if not changed:
-        head = git("rev-parse", "--verify", "-q", "HEAD", check=False).stdout.strip()
-        return SyncResult(status="unchanged", commit=head or None, files_changed=0)
+        git("add", "-A", "--", subdir or ".")
+        changed = [
+            line for line in git("diff", "--cached", "--name-only").stdout.splitlines() if line.strip()
+        ]
+        if not changed:
+            head = git("rev-parse", "--verify", "-q", "HEAD", check=False).stdout.strip()
+            return SyncResult(status="unchanged", commit=head or None, files_changed=0)
 
-    # Ignore the host's signing requirements and hooks.
-    git(
-        "-c", f"user.name={cfg.author_name}",
-        "-c", f"user.email={cfg.author_email}",
-        "-c", "commit.gpgsign=false",
-        "commit", "-q", "--no-verify", "-m", message,
-    )
-    commit = git("rev-parse", "HEAD").stdout.strip()
-    try:
-        git("push", "-q", "origin", f"HEAD:refs/heads/{cfg.branch}")
-    except GitSyncError as exc:
-        if _REJECTED.search(str(exc)):
-            raise GitSyncError(
-                "The remote branch moved during the sync — sync again to push on top of it"
-            ) from exc
-        raise
-    return SyncResult(status="pushed", commit=commit, files_changed=len(changed))
+        # Ignore the host's signing requirements and hooks.
+        git(
+            "-c", f"user.name={cfg.author_name}",
+            "-c", f"user.email={cfg.author_email}",
+            "-c", "commit.gpgsign=false",
+            "commit", "-q", "--no-verify", "-m", message,
+        )
+        commit = git("rev-parse", "HEAD").stdout.strip()
+        try:
+            git("push", "-q", "origin", f"HEAD:refs/heads/{cfg.branch}")
+        except GitSyncError as exc:
+            if _REJECTED.search(str(exc)):
+                raise GitSyncError(
+                    "The remote branch moved during the sync — sync again to push on top of it"
+                ) from exc
+            raise
+        return SyncResult(status="pushed", commit=commit, files_changed=len(changed))

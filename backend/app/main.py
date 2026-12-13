@@ -11,6 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.routes import (
     auth,
     canvas,
+    connections,
     designs,
     docker,
     docsview,
@@ -54,6 +55,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logging.getLogger("app.services.scanner").setLevel(logging.INFO)
     await init_db()
     settings.load_overrides()
+    # Connections saved from the UI, applied after the scan overrides but
+    # before the scheduler: an unconfigured source must not start its job.
+    connections.load_connections()
     # A scan runs on a background thread in this process, so anything still
     # flagged "running" now was orphaned by a previous one that died mid-scan.
     async with AsyncSessionLocal() as db:
@@ -99,6 +103,9 @@ app.include_router(racks.router, prefix="/api/v1/racks", tags=["racks"])
 app.include_router(scan.router, prefix="/api/v1/scan", tags=["scan"])
 app.include_router(status.router, prefix="/api/v1/status", tags=["status"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
+app.include_router(
+    connections.router, prefix="/api/v1/settings/connections", tags=["settings"]
+)
 app.include_router(liveview.router, prefix="/api/v1/liveview", tags=["liveview"])
 app.include_router(zigbee.router, prefix="/api/v1/zigbee", tags=["zigbee"])
 app.include_router(zwave.router, prefix="/api/v1/zwave", tags=["zwave"])

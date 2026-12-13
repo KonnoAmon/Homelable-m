@@ -428,23 +428,103 @@ async def test_get_settings_reports_the_status_checker_switch(client: AsyncClien
 
 
 @pytest.mark.asyncio
-async def test_update_settings_cannot_change_the_env_only_switch(client: AsyncClient, headers):
-    """STATUS_CHECKER_ENABLED is env-only: a POST carrying the field neither
-    persists it nor echoes it back as changed."""
+async def test_update_settings_keeps_the_switch_when_omitted(client: AsyncClient, headers):
+    """An older client never sends the switch; that must not change its state."""
     with patch("app.api.routes.settings.settings") as mock_settings, \
+            patch("app.api.routes.settings.set_status_checks_enabled") as mock_toggle, \
             patch("app.api.routes.settings.reschedule_status_checks"), \
             patch("app.api.routes.settings.set_service_checks_enabled"):
         mock_settings.status_checker_enabled = False
         mock_settings.save_overrides = lambda: None
         res = await client.post(
+            "/api/v1/settings", json={"interval_seconds": 60}, headers=headers
+        )
+        assert mock_settings.status_checker_enabled is False
+        mock_toggle.assert_called_once_with(False)
+    assert res.status_code == 200
+    assert res.json()["status_checker_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_update_settings_turns_the_switch_on(client: AsyncClient, headers):
+    """The switch is editable now: a save persists it and applies it live."""
+    with patch("app.api.routes.settings.settings") as mock_settings, \
+            patch("app.api.routes.settings.set_status_checks_enabled") as mock_toggle, \
+            patch("app.api.routes.settings.reschedule_status_checks") as mock_reschedule, \
+            patch("app.api.routes.settings.set_service_checks_enabled"):
+        mock_settings.status_checker_enabled = False
+        mock_settings.status_checker_interval = 60
+        mock_settings.service_check_enabled = False
+        mock_settings.service_check_interval = 300
+        mock_settings.save_overrides = lambda: None
+        res = await client.post(
             "/api/v1/settings",
-            json={"interval_seconds": 60, "service_check_enabled": False,
-                  "service_check_interval": 300, "status_checker_enabled": True},
+            json={"interval_seconds": 60, "status_checker_enabled": True},
+            headers=headers,
+        )
+        assert mock_settings.status_checker_enabled is True
+        mock_toggle.assert_called_once_with(True)
+        mock_reschedule.assert_called_once_with(60)
+    assert res.status_code == 200
+    assert res.json()["status_checker_enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_update_settings_turns_the_switch_off(client: AsyncClient, headers):
+    with patch("app.api.routes.settings.settings") as mock_settings, \
+            patch("app.api.routes.settings.set_status_checks_enabled") as mock_toggle, \
+            patch("app.api.routes.settings.reschedule_status_checks"), \
+            patch("app.api.routes.settings.set_service_checks_enabled"):
+        mock_settings.status_checker_enabled = True
+        mock_settings.save_overrides = lambda: None
+        res = await client.post(
+            "/api/v1/settings",
+            json={"interval_seconds": 60, "status_checker_enabled": False},
             headers=headers,
         )
         assert mock_settings.status_checker_enabled is False
+        mock_toggle.assert_called_once_with(False)
     assert res.status_code == 200
     assert res.json()["status_checker_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_update_settings_rolls_back_when_the_write_fails(client: AsyncClient, headers):
+    """A failed scan_config.json write must leave the old values live, and no
+    scheduler change may be applied on top of values that were not saved."""
+    def boom() -> None:
+        raise OSError("/app/data/scan_config.json: Permission denied")
+
+    with patch("app.api.routes.settings.settings") as mock_settings, \
+            patch("app.api.routes.settings.set_status_checks_enabled") as mock_toggle, \
+            patch("app.api.routes.settings.reschedule_status_checks") as mock_reschedule, \
+            patch("app.api.routes.settings.set_service_checks_enabled") as mock_service, \
+            patch("app.api.routes.settings.reschedule_service_checks") as mock_service_interval:
+        mock_settings.status_checker_enabled = False
+        mock_settings.status_checker_interval = 60
+        mock_settings.service_check_enabled = False
+        mock_settings.service_check_interval = 300
+        mock_settings.save_overrides = boom
+        res = await client.post(
+            "/api/v1/settings",
+            json={
+                "interval_seconds": 120,
+                "service_check_enabled": True,
+                "service_check_interval": 600,
+                "status_checker_enabled": True,
+            },
+            headers=headers,
+        )
+        assert mock_settings.status_checker_enabled is False
+        assert mock_settings.status_checker_interval == 60
+        assert mock_settings.service_check_enabled is False
+        assert mock_settings.service_check_interval == 300
+        mock_toggle.assert_not_called()
+        mock_reschedule.assert_not_called()
+        mock_service.assert_not_called()
+        mock_service_interval.assert_not_called()
+    assert res.status_code == 500
+    assert res.json()["detail"] == "Could not apply the settings"
 
 
 def test_omada_overrides_carry_sync_and_modes_only(tmp_path):

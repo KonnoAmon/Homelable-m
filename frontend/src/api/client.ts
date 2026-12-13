@@ -268,13 +268,14 @@ export interface AppSettings {
   interval_seconds: number
   service_check_enabled: boolean
   service_check_interval: number
-}
-
-/** What the server returns: the editable settings plus the env-only
- *  STATUS_CHECKER_ENABLED switch (absent on older backends = enabled). */
-export interface AppSettingsResponse extends AppSettings {
+  /** Master switch. Sent only when the user changed it; the env value is the
+   *  first default, and older backends report it read-only. */
   status_checker_enabled?: boolean
 }
+
+/** What the server returns: the editable settings plus the status-check master
+ *  switch (absent on older backends = enabled). */
+export type AppSettingsResponse = AppSettings
 
 export const settingsApi = {
   get: () => api.get<AppSettingsResponse>('/settings'),
@@ -290,8 +291,8 @@ export interface GitSyncLast {
   error: string | null
 }
 
-/** What GIT_SYNC_* configures. Read-only: the connection is env-only, and the
- *  token never leaves the server. */
+/** What the saved Git connection configures. Read-only here: the token and
+ *  SSH key never leave the server. */
 export interface GitSyncStatus {
   configured: boolean
   repo_url: string | null
@@ -359,8 +360,8 @@ interface ImporterShape {
 /**
  * The endpoints every importer route module serves under `/<key>/…`
  * (backend `tests/test_importer_routes.py` holds them to it). Only the
- * auto-sync activation and the importer's own options are ever saved —
- * connection config and credentials are env-only and never sent.
+ * auto-sync activation and the importer's own options are saved here — the
+ * connection is edited through /settings/connections.
  */
 export function importerApi<T extends ImporterShape>(key: ImporterKey) {
   return {

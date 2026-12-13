@@ -7,6 +7,15 @@ import { useDesignStore } from '@/stores/designStore'
 import { GitSyncSettings } from '../GitSyncSettings'
 
 vi.mock('sonner', async () => (await import('@/test/mocks')).mockSonner())
+vi.mock('@/components/modals/settings/ConnectionEditor', () => ({
+  ConnectionEditor: ({
+    kind, configured, onApplied,
+  }: { kind: string; configured: boolean; onApplied: () => Promise<void> }) => (
+    <button type="button" aria-label={`Open ${kind} connection`} onClick={() => { void onApplied() }}>
+      {configured ? 'Edit' : 'Configure'} {kind}
+    </button>
+  ),
+}))
 
 const STATUS: GitSyncStatus = {
   configured: true,
@@ -38,16 +47,23 @@ describe('GitSyncSettings', () => {
     expect(load).toHaveBeenCalledTimes(1)
   })
 
-  it('explains the .env keys when no repository is configured', () => {
+  it('offers the connection editor and a short note when no repository is configured', () => {
     setup({ ...STATUS, configured: false })
-    expect(screen.getByText(/No repository configured/)).toBeInTheDocument()
-    expect(screen.getByText('GIT_SYNC_REPO_URL')).toBeInTheDocument()
+    expect(screen.getByText(/Git is not connected yet/)).toBeInTheDocument()
+    expect(screen.queryByText('GIT_SYNC_REPO_URL')).toBeNull()
+    expect(screen.getByLabelText('Open git connection')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull()
   })
 
   it('treats an unknown status as not configured', () => {
     setup(null)
-    expect(screen.getByText(/No repository configured/)).toBeInTheDocument()
+    expect(screen.getByText(/Git is not connected yet/)).toBeInTheDocument()
+  })
+
+  it('reloads the status after the connection is saved', () => {
+    setup(STATUS)
+    fireEvent.click(screen.getByLabelText('Open git connection'))
+    expect(load).toHaveBeenCalledTimes(2)
   })
 
   it('says when the server masks URL passwords', () => {

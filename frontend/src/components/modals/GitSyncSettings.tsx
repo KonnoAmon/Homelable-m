@@ -8,6 +8,8 @@ import { formatRelative } from '@/utils/timeFormat'
 import { useLocale } from '@/lib/locale'
 import { preferencesMessages } from '@/i18n/preferences'
 import { securitySyncMessages } from '@/i18n/securitySync'
+import { liveSettingsMessages } from '@/i18n/liveSettings'
+import { ConnectionEditor } from './settings/ConnectionEditor'
 import type { GitSyncLast } from '@/api/client'
 
 const ACCENT = '#00d4ff'
@@ -33,13 +35,14 @@ function LastSync({ last }: { last: GitSyncLast }) {
 }
 
 /**
- * Settings → Git sync. Shows what GIT_SYNC_* points at and runs a sync; the
- * connection itself is env-only, so there is nothing to edit here.
+ * Settings → Git sync. Edits the connection in its own dialog; sync now pushes
+ * what is saved. The token or SSH key never leaves the server.
  */
 export function GitSyncSettings() {
   const locale = useLocale()
   const t = preferencesMessages[locale]
   const m = securitySyncMessages[locale]
+  const live = liveSettingsMessages[locale]
   const status = useGitSyncStore((s) => s.status)
   const syncing = useGitSyncStore((s) => s.syncing)
   const load = useGitSyncStore((s) => s.load)
@@ -53,12 +56,12 @@ export function GitSyncSettings() {
 
   return (
     <div className="pt-3 border-t border-border space-y-2">
-      <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.gitSyncTitle}</span>
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.gitSyncTitle}</span>
+        <ConnectionEditor kind="git" configured={Boolean(status?.configured)} onApplied={load} />
+      </div>
       {!status?.configured ? (
-        <p className="text-[10px] text-warning leading-tight">
-          {t.gitNoRepoPrefix}<span className="font-mono">GIT_SYNC_REPO_URL</span>{t.gitNoRepoAnd}
-          <span className="font-mono">GIT_SYNC_TOKEN</span>{t.gitNoRepoOr}<span className="font-mono">GIT_SYNC_SSH_KEY</span>{t.gitNoRepoSuffix}
-        </p>
+        <p className="text-[10px] text-muted-foreground leading-tight">{live.gitNotConnected}</p>
       ) : (
         <>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" aria-label={t.gitSyncTarget}>
