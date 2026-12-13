@@ -7,6 +7,7 @@ import { useDesignStore } from '@/stores/designStore'
 import { formatRelative } from '@/utils/timeFormat'
 import { useLocale } from '@/lib/locale'
 import { preferencesMessages } from '@/i18n/preferences'
+import { securitySyncMessages } from '@/i18n/securitySync'
 import type { GitSyncLast } from '@/api/client'
 
 const ACCENT = '#00d4ff'
@@ -14,7 +15,7 @@ const ACCENT = '#00d4ff'
 function LastSync({ last }: { last: GitSyncLast }) {
   const locale = useLocale()
   const t = preferencesMessages[locale]
-  const when = formatRelative(last.at, Date.now(), locale)
+  const when = formatRelative(last.at, undefined, locale)
   if (last.status === 'failed') {
     return (
       <p className="text-[10px] text-destructive leading-tight break-words" role="status">
@@ -38,6 +39,7 @@ function LastSync({ last }: { last: GitSyncLast }) {
 export function GitSyncSettings() {
   const locale = useLocale()
   const t = preferencesMessages[locale]
+  const m = securitySyncMessages[locale]
   const status = useGitSyncStore((s) => s.status)
   const syncing = useGitSyncStore((s) => s.syncing)
   const load = useGitSyncStore((s) => s.load)
@@ -81,7 +83,7 @@ export function GitSyncSettings() {
               {syncing || status.running ? t.syncing : t.syncNow}
             </Button>
             <span className="text-[10px] text-muted-foreground leading-tight">
-              {t.syncHint}
+              {m.gitSyncHint(Boolean(status.mask_passwords))}
             </span>
           </div>
         </>

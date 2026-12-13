@@ -1,9 +1,17 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.schemas.utils import SIDES, clamp_handles, normalize_port_labels, prune_port_labels
+
+# OpenAPI must say `description` is furniture-only.
+DESCRIPTION_FIELD_DOC = (
+    "Canvas furniture only (group, groupRect, text): what the zone or group is for. "
+    "Rejected with 422 on a node that draws a device — use `notes`, a visible "
+    "property, or the node's documentation page. Dropped on a device node by "
+    "`POST /canvas/save`."
+)
 
 
 class NodeBase(BaseModel):
@@ -20,7 +28,7 @@ class NodeBase(BaseModel):
     notes: str | None = None
     # Canvas furniture only (group / groupRect / text): what the zone or group is
     # for. A node that draws a device keeps its text on the inventory row instead.
-    description: str | None = None
+    description: str | None = Field(default=None, description=DESCRIPTION_FIELD_DOC)
     pos_x: float = 0
     pos_y: float = 0
     parent_id: str | None = None
@@ -43,10 +51,7 @@ class NodeBase(BaseModel):
     left_handles: int = 0
     right_handles: int = 0
 
-    # Connection-point counts are clamped to 0..64 here rather than in the route:
-    # the frontend clamps them again at render (handleUtils.clampHandles), so an
-    # unclamped row would draw a different node than it stores. See #435 — the MCP
-    # write tools reach these fields without the canvas UI's own bounds.
+    # Clamped like the frontend's clampHandles, so the stored node is the drawn one.
     @field_validator('bottom_handles', 'top_handles', 'left_handles', 'right_handles', mode='before')
     @classmethod
     def clamp_handle_count(cls, v: object, info: ValidationInfo) -> object:
@@ -92,7 +97,7 @@ class NodeUpdate(BaseModel):
     check_target: str | None = None
     services: list[Any] | None = None
     notes: str | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, description=DESCRIPTION_FIELD_DOC)
     pos_x: float | None = None
     pos_y: float | None = None
     parent_id: str | None = None
@@ -114,10 +119,7 @@ class NodeUpdate(BaseModel):
     left_handles: int | None = None
     right_handles: int | None = None
 
-    # Connection-point counts are clamped to 0..64 here rather than in the route:
-    # the frontend clamps them again at render (handleUtils.clampHandles), so an
-    # unclamped row would draw a different node than it stores. See #435 — the MCP
-    # write tools reach these fields without the canvas UI's own bounds.
+    # Clamped like the frontend's clampHandles, so the stored node is the drawn one.
     @field_validator('bottom_handles', 'top_handles', 'left_handles', 'right_handles', mode='before')
     @classmethod
     def clamp_handle_count(cls, v: object, info: ValidationInfo) -> object:

@@ -1,12 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { RefreshCw, X, Loader2, StopCircle, Clock, ScanLine, Network, RadioTower, Server, Wifi, HardDrive, Inbox } from 'lucide-react'
+import { RefreshCw, X, Loader2, StopCircle, Clock, ScanLine, Inbox } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { scanApi } from '@/api/client'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useLocale, getLocale } from '@/lib/locale'
 import { historyLabelsMessages } from '@/i18n/historyLabels'
+import { IMPORTERS, importerOfRun, type ImporterKey } from '@/utils/importers'
 import { toast } from 'sonner'
+import { useThemeStore } from '@/stores/themeStore'
+import { THEMES } from '@/utils/themes'
+import { runStatusColor } from '@/utils/scanRunStatus'
 
 export interface ScanRun {
   id: string
@@ -28,26 +33,16 @@ interface ScanHistoryModalProps {
   demoRuns?: ScanRun[]
 }
 
-type KindFilter = 'all' | 'ip' | 'zigbee' | 'zwave' | 'proxmox' | 'unifi' | 'unraid'
+type RunKind = 'ip' | ImporterKey
+type KindFilter = 'all' | RunKind
 
-/** Normalise a ScanRun.kind into one of the known display kinds. */
-function runKind(kind: string | undefined): 'ip' | 'zigbee' | 'zwave' | 'proxmox' | 'unifi' | 'unraid' {
-  return kind === 'zigbee' ? 'zigbee'
-    : kind === 'zwave' ? 'zwave'
-    : kind === 'proxmox' ? 'proxmox'
-    : kind === 'unifi' ? 'unifi'
-    : kind === 'unraid' ? 'unraid'
-    : 'ip'
+/** How a run shows: its importer's, else an IP scan's. */
+function runMeta(kind: string | undefined): { kind: RunKind; label: string; color: string; Icon: LucideIcon } {
+  const importer = importerOfRun(kind)
+  return importer
+    ? { kind: importer.key, label: importer.name, color: importer.accent, Icon: importer.icon }
+    : { kind: 'ip', label: 'IP', color: '#a855f7', Icon: ScanLine }
 }
-
-const KIND_META = {
-  ip: { label: 'IP', color: '#a855f7' },
-  zigbee: { label: 'Zigbee', color: '#00d4ff' },
-  zwave: { label: 'Z-Wave', color: '#ff6e00' },
-  proxmox: { label: 'Proxmox', color: '#e57000' },
-  unifi: { label: 'UniFi', color: '#0559c9' },
-  unraid: { label: 'Unraid', color: '#e22828' },
-} as const
 type StatusFilter = 'all' | 'running' | 'done' | 'error' | 'cancelled'
 
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
@@ -61,20 +56,8 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 const KIND_FILTERS: { key: KindFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'ip', label: 'IP' },
-  { key: 'zigbee', label: 'Zigbee' },
-  { key: 'zwave', label: 'Z-Wave' },
-  { key: 'proxmox', label: 'Proxmox' },
-  { key: 'unifi', label: 'UniFi' },
-  { key: 'unraid', label: 'Unraid' },
+  ...IMPORTERS.map((i) => ({ key: i.key, label: i.name })),
 ]
-
-function statusColor(s: string): string {
-  return s === 'done' ? '#39d353'
-    : s === 'running' ? '#e3b341'
-    : s === 'error' ? '#f85149'
-    : s === 'cancelled' ? '#8b949e'
-    : '#8b949e'
-}
 
 function parseUtc(ts: string): number {
   return new Date(ts.endsWith('Z') ? ts : ts + 'Z').getTime()
@@ -95,6 +78,7 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [now, setNow] = useState(() => Date.now())
+  const statusColors = THEMES[useThemeStore((s) => s.activeTheme)].colors.statusColors
   const prevRunsRef = useRef<ScanRun[]>([])
 
   const load = useCallback(async () => {
@@ -113,8 +97,9 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
           toast.error(messages.scanFailed(run.error ?? messages.unknownError))
         }
         if (prev?.status === 'running' && run.status === 'done') {
-          if (run.kind === 'zigbee' || run.kind === 'zwave' || run.kind === 'proxmox' || run.kind === 'unifi' || run.kind === 'unraid') {
-            const kindLabel = KIND_META[runKind(run.kind)].label
+          const importer = importerOfRun(run.kind)
+          if (importer) {
+            const kindLabel = importer.name
             const label = run.label ? `${kindLabel} (${run.label})` : kindLabel
             // A done run can still carry a non-fatal advisory (e.g. Proxmox
             // imported hosts but the token couldn't see any VMs/LXC).
@@ -176,8 +161,7 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
   }
 
   const filtered = runs.filter((r) => {
-    const k = runKind(r.kind)
-    if (kindFilter !== 'all' && k !== kindFilter) return false
+    if (kindFilter !== 'all' && runMeta(r.kind).kind !== kindFilter) return false
     if (statusFilter !== 'all' && r.status !== statusFilter) return false
     return true
   })
@@ -249,13 +233,12 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
             </div>
           )}
           {filtered.map((r) => {
-            const kind = runKind(r.kind)
-            const meta = KIND_META[kind]
-            const KindIcon = kind === 'zigbee' ? Network : kind === 'zwave' ? RadioTower : kind === 'proxmox' ? Server : kind === 'unifi' ? Wifi : kind === 'unraid' ? HardDrive : ScanLine
+            const meta = runMeta(r.kind)
+            const KindIcon = meta.Icon
             return (
               <div key={r.id} className="rounded-lg border border-border bg-popover p-3">
                 <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: statusColor(r.status) }} />
+                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: runStatusColor(r.status, statusColors) }} />
                   <span className="font-mono text-sm text-foreground capitalize">{t.statusLabel(r.status)}</span>
                   {r.status === 'running' && <Loader2 size={12} className="animate-spin text-warning" />}
                   <span

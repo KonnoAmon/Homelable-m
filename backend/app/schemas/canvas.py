@@ -1,9 +1,9 @@
 from typing import Any
 
-from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.schemas.edges import EdgeResponse
-from app.schemas.nodes import NodeResponse
+from app.schemas.nodes import DESCRIPTION_FIELD_DOC, NodeResponse
 from app.schemas.utils import (
     SIDES,
     clamp_handles,
@@ -29,6 +29,11 @@ class NodeSave(BaseModel):
     # be hours old. `None` (an older client, an import, the MCP server) keeps the
     # previous behaviour: every fact is a candidate write.
     changed_facts: list[str] | None = None
+    # Which plain-value facts this canvas emptied since it loaded them. A blank
+    # never overwrites the row on its own (the node may just not carry the fact),
+    # so a deliberate clear has to be named. Honoured only on the row the node
+    # is already linked to.
+    cleared_facts: list[str] = Field(default_factory=list)
     hostname: str | None = None
     ip: str | None = None
     mac: str | None = None
@@ -40,7 +45,7 @@ class NodeSave(BaseModel):
     notes: str | None = None
     # Canvas furniture only: the zone or group's own description. Furniture has no
     # inventory row, so this is the one place the text can live.
-    description: str | None = None
+    description: str | None = Field(default=None, description=DESCRIPTION_FIELD_DOC)
     parent_id: str | None = None
     container_mode: bool = False
     custom_colors: dict[str, Any] | None = None
@@ -86,15 +91,9 @@ class NodeSave(BaseModel):
 
     @model_validator(mode="after")
     def drop_self_parent(self) -> "NodeSave":
-        """A node can never be its own parent.
+        """A node can never be its own parent (the canvas assumes an acyclic tree).
 
-        Every parent walk on the canvas — waypoint propagation, ordering
-        parents before children, collapse — assumes an acyclic tree, and a
-        self-parent row makes the node undraggable once it is reloaded (#370).
-
-        Dropped rather than rejected: a canvas that already carries the bad row
-        must still be able to save, and a 422 here would cost the user the whole
-        save. The startup repair clears what is already persisted.
+        Dropped rather than rejected, so a canvas already carrying one still saves.
         """
         if self.parent_id is not None and self.parent_id == self.id:
             self.parent_id = None
@@ -109,9 +108,7 @@ class EdgeSave(BaseModel):
     label: str | None = None
     vlan_id: int | None = None
     speed: str | None = None
-    # Measured link quality (#496). The canvas save path has its own edge
-    # schema, so a field added to `EdgeBase` alone would be dropped here and
-    # the save would overwrite the stored LQI with NULL.
+    # Must be listed here too, or a canvas save would null the stored LQI.
     lqi: int | None = None
     custom_color: str | None = None
     path_style: str | None = None

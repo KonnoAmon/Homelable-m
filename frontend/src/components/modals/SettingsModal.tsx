@@ -1,24 +1,18 @@
-import { useState, useEffect, type ReactNode } from 'react'
+import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import {
-  settingsApi,
-  proxmoxApi,
-  unraidApi,
-  zigbeeApi,
-  zwaveApi,
-  unifiApi,
-  type ProxmoxConfigData,
-  type UnraidConfigData,
-  type ZigbeeConfigData,
-  type ZwaveConfigData,
-  type UnifiConfigData,
-  type UnifiImportModes,
-} from '@/api/client'
+import { settingsApi } from '@/api/client'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useWalkthroughStore } from '@/stores/walkthroughStore'
 import { toast } from 'sonner'
 import { GitSyncSettings } from './GitSyncSettings'
+import { AutoSyncSection, SyncOption } from './settings/AutoSyncSection'
+import { useAutoSync } from './settings/useAutoSync'
+import {
+  PROXMOX_SYNC, UNRAID_SYNC, ZIGBEE_SYNC, ZWAVE_SYNC, UNIFI_SYNC, OMADA_SYNC, TAILSCALE_SYNC,
+  UNIFI_SOURCES, OMADA_SOURCES,
+} from './settings/autoSyncSpecs'
+import { IMPORTER } from '@/utils/importers'
 import {
   type AlignmentSettings,
   readAlignmentSettings,
@@ -38,7 +32,7 @@ import {
   subscribeHoverHighlightSettings,
 } from '@/utils/hoverHighlightSettings'
 import { useLocale } from '@/lib/locale'
-import { preferencesMessages } from '@/i18n/preferences'
+import { settingsMessages } from '@/i18n/upstreamSync'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
 
@@ -47,108 +41,46 @@ interface SettingsModalProps {
   onClose: () => void
 }
 
-interface MeshAutoSyncProps {
-  source: string
+/** Which of a controller's inventories to pull; at least one, or nothing syncs. */
+function SourcePicker<K extends string>({
+  sources, modes, onChange, ariaLabel, accent,
+}: {
+  sources: { key: K; label: string; hint: string }[]
+  modes: Record<K, boolean>
+  onChange: (key: K, value: boolean) => void
+  ariaLabel: (label: string) => string
   accent: string
-  hostConfigured: boolean
-  envHostVar: string
-  enabled: boolean
-  onEnabledChange: (v: boolean) => void
-  interval: number
-  onIntervalChange: (v: number) => void
-  description: string
-  syncing: boolean
-  onSyncNow: () => void
-  /** Source-specific import options, applied to auto-sync and Re-sync now alike. */
-  options?: ReactNode
-}
-
-/**
- * Auto-sync controls for an MQTT mesh import (Zigbee / Z-Wave). Mirrors the
- * Proxmox auto-sync block: connection config is env-only, so this only toggles
- * the scheduled activation + interval and offers an immediate re-sync. When no
- * MQTT host is set in the server env, it shows how to configure one instead.
- */
-function MeshAutoSync({
-  source, accent, hostConfigured, envHostVar, enabled, onEnabledChange,
-  interval, onIntervalChange, description, syncing, onSyncNow, options,
-}: MeshAutoSyncProps) {
+}) {
   const locale = useLocale()
-  const t = preferencesMessages[locale]
+  const t = settingsMessages[locale]
   return (
-    <div className="pt-3 border-t border-border space-y-2">
-      <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.autoSyncTitle(source)}</span>
-      {!hostConfigured ? (
+    <div className="space-y-1.5 pt-1">
+      <span className="text-xs text-muted-foreground">{t.importFrom}</span>
+      {sources.map((src) => (
+        <SyncOption
+          key={src.key}
+          label={src.label}
+          hint={src.hint}
+          checked={modes[src.key]}
+          onChange={(v) => onChange(src.key, v)}
+          ariaLabel={ariaLabel(src.label)}
+          accent={accent}
+        />
+      ))}
+      {!sources.some((s) => modes[s.key]) && (
         <p className="text-[10px] text-warning leading-tight">
-          {t.noMqttHostPrefix}<span className="font-mono">{envHostVar}</span>{t.noMqttHostSuffix}
+          {t.selectAtLeastOneSource}
         </p>
-      ) : (
-        <>
-          <label className="flex items-center justify-between gap-2 cursor-pointer">
-            <span className="text-xs text-foreground">{t.autoSyncInventory(source)}</span>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => onEnabledChange(e.target.checked)}
-              className="cursor-pointer"
-              style={{ accentColor: accent }}
-              aria-label={t.toggleAutoSyncAria(source)}
-            />
-          </label>
-          <div className={enabled ? 'space-y-1.5' : 'space-y-1.5 opacity-50 pointer-events-none'}>
-            <label className="text-xs text-muted-foreground">{t.syncInterval}</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={300}
-                max={86400}
-                value={interval}
-                onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) onIntervalChange(v) }}
-                className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none"
-                aria-label={t.autoSyncIntervalAria(source)}
-              />
-              <span className="text-xs text-muted-foreground">{t.seconds}</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-tight">{description}</p>
-          </div>
-          {options}
-          <div className="flex items-center gap-2 pt-1">
-            <Button
-              variant="outline"
-              onClick={onSyncNow}
-              disabled={syncing}
-              className="h-7 text-xs"
-              style={{ borderColor: accent, color: accent }}
-            >
-              {syncing ? t.syncing : t.reSyncNow}
-            </Button>
-            <span className="text-[10px] text-muted-foreground leading-tight">
-              {t.meshReSyncHint}
-            </span>
-          </div>
-        </>
       )}
     </div>
   )
 }
 
-/** The controller's three inventories, described where the user ticks them. */
-// Mirrors UnifiSyncConfig.sync_interval (ge=300, le=86400) on the backend.
-const UNIFI_MIN_INTERVAL = 300
-const UNIFI_MAX_INTERVAL = 86400
-// Mirrors UnraidSyncConfig.sync_interval (ge=300, le=86400) on the backend.
-const UNRAID_MIN_INTERVAL = 300
-const UNRAID_MAX_INTERVAL = 86400
-
-const UNIFI_SOURCES: { key: keyof UnifiImportModes }[] = [
-  { key: 'infrastructure' },
-  { key: 'known_clients' },
-  { key: 'active_clients' },
-]
-
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const locale = useLocale()
-  const t = preferencesMessages[locale]
+  const t = settingsMessages[locale]
+  const unifiSources = UNIFI_SOURCES.map(({ key }) => ({ key, ...t.unifiSources[key] }))
+  const omadaSources = OMADA_SOURCES.map(({ key }) => ({ key, ...t.omadaSources[key] }))
   const [interval, setIntervalValue] = useState(60)
   const [serviceCheckEnabled, setServiceCheckEnabled] = useState(false)
   const [serviceInterval, setServiceInterval] = useState(300)
@@ -156,40 +88,22 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   // controls below would change nothing until it is switched back on.
   const [checkerEnabled, setCheckerEnabled] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [pmConfig, setPmConfig] = useState<ProxmoxConfigData | null>(null)
-  const [pmSyncEnabled, setPmSyncEnabled] = useState(false)
-  const [pmInterval, setPmInterval] = useState(3600)
-  const [pmSyncing, setPmSyncing] = useState(false)
-  const [urConfig, setUrConfig] = useState<UnraidConfigData | null>(null)
-  const [urSyncEnabled, setUrSyncEnabled] = useState(false)
-  const [urInterval, setUrInterval] = useState(3600)
-  const [urIncludeOffline, setUrIncludeOffline] = useState(true)
-  const [urSyncing, setUrSyncing] = useState(false)
-  const [zbConfig, setZbConfig] = useState<ZigbeeConfigData | null>(null)
-  const [zbSyncEnabled, setZbSyncEnabled] = useState(false)
-  const [zbInterval, setZbInterval] = useState(3600)
-  const [zbMeshLinks, setZbMeshLinks] = useState(false)
-  const [zbSyncing, setZbSyncing] = useState(false)
-  const [zwConfig, setZwConfig] = useState<ZwaveConfigData | null>(null)
-  const [zwSyncEnabled, setZwSyncEnabled] = useState(false)
-  const [zwInterval, setZwInterval] = useState(3600)
-  const [zwSyncing, setZwSyncing] = useState(false)
-  const [unConfig, setUnConfig] = useState<UnifiConfigData | null>(null)
-  const [unSyncEnabled, setUnSyncEnabled] = useState(false)
-  const [unInterval, setUnInterval] = useState(3600)
-  const [unModes, setUnModes] = useState<UnifiImportModes>({
-    infrastructure: true,
-    known_clients: false,
-    active_clients: false,
-  })
-  const [unSyncing, setUnSyncing] = useState(false)
+  const pm = useAutoSync(open, PROXMOX_SYNC)
+  const ur = useAutoSync(open, UNRAID_SYNC)
+  const zb = useAutoSync(open, ZIGBEE_SYNC)
+  const zw = useAutoSync(open, ZWAVE_SYNC)
+  const un = useAutoSync(open, UNIFI_SYNC)
+  const om = useAutoSync(open, OMADA_SYNC)
+  const ts = useAutoSync(open, TAILSCALE_SYNC)
   const [alignment, setAlignment] = useState<AlignmentSettings>(readAlignmentSettings)
   const [autosave, setAutosave] = useState<AutosaveSettings>(readAutosaveSettings)
   const [hoverHighlight, setHoverHighlight] = useState<HoverHighlightSettings>(readHoverHighlightSettings)
-  const anyUnifiSource = unModes.infrastructure || unModes.known_clients || unModes.active_clients
+  const anyUnifiSource = Object.values(un.extra.modes).some(Boolean)
   // Saving with every source unticked 422s on the backend, aborting the save
   // after the other configs already persisted — refuse it up front instead.
-  const unifiBlocksSave = !STANDALONE && unConfig !== null && !anyUnifiSource
+  const unifiBlocksSave = !STANDALONE && un.config !== null && !anyUnifiSource
+  const anyOmadaSource = Object.values(om.extra.modes).some(Boolean)
+  const omadaBlocksSave = !STANDALONE && om.config !== null && !anyOmadaSource
   const hideIp = useCanvasStore((s) => s.hideIp)
   const setHideIp = useCanvasStore((s) => s.setHideIp)
 
@@ -203,44 +117,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         setCheckerEnabled(res.data.status_checker_enabled !== false)
       })
       .catch(() => {/* use default */})
-    proxmoxApi.getConfig()
-      .then((res) => {
-        setPmConfig(res.data)
-        setPmSyncEnabled(res.data.sync_enabled)
-        setPmInterval(res.data.sync_interval)
-      })
-      .catch(() => {/* proxmox not configured */})
-    unraidApi.getConfig()
-      .then((res) => {
-        setUrConfig(res.data)
-        setUrSyncEnabled(res.data.sync_enabled)
-        setUrInterval(res.data.sync_interval)
-        setUrIncludeOffline(res.data.include_offline)
-      })
-      .catch(() => {/* unraid not configured */})
-    zigbeeApi.getConfig()
-      .then((res) => {
-        setZbConfig(res.data)
-        setZbSyncEnabled(res.data.sync_enabled)
-        setZbInterval(res.data.sync_interval)
-        setZbMeshLinks(res.data.include_mesh_links)
-      })
-      .catch(() => {/* zigbee not configured */})
-    zwaveApi.getConfig()
-      .then((res) => {
-        setZwConfig(res.data)
-        setZwSyncEnabled(res.data.sync_enabled)
-        setZwInterval(res.data.sync_interval)
-      })
-      .catch(() => {/* zwave not configured */})
-    unifiApi.getConfig()
-      .then((res) => {
-        setUnConfig(res.data)
-        setUnSyncEnabled(res.data.sync_enabled)
-        setUnInterval(res.data.sync_interval)
-        setUnModes(res.data.modes)
-      })
-      .catch(() => {/* unifi not configured */})
   }, [open])
 
   useEffect(() => subscribeAlignmentSettings(setAlignment), [])
@@ -265,67 +141,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     writeAutosaveSettings(next)
   }
 
-  const handleSyncNow = async () => {
-    setPmSyncing(true)
-    try {
-      await proxmoxApi.syncNow()
-      toast.success(t.proxmoxSyncStarted)
-    } catch {
-      toast.error(t.failedToStartProxmoxSync)
-    } finally {
-      setPmSyncing(false)
-    }
-  }
-
-  const handleUrSyncNow = async () => {
-    setUrSyncing(true)
-    try {
-      await unraidApi.syncNow()
-      toast.success(t.unraidSyncStarted)
-    } catch {
-      toast.error(t.failedToStartUnraidSync)
-    } finally {
-      setUrSyncing(false)
-    }
-  }
-
-  const handleUnSyncNow = async () => {
-    setUnSyncing(true)
-    try {
-      const res = await unifiApi.syncNow()
-      const { infra_count, client_count } = res.data
-      toast.success(t.unifiSyncDone(infra_count, client_count))
-    } catch {
-      toast.error(t.failedToRunUnifiSync)
-    } finally {
-      setUnSyncing(false)
-    }
-  }
-
-  const handleZbSyncNow = async () => {
-    setZbSyncing(true)
-    try {
-      await zigbeeApi.syncNow()
-      toast.success(t.zigbeeSyncStarted)
-    } catch {
-      toast.error(t.failedToStartZigbeeSync)
-    } finally {
-      setZbSyncing(false)
-    }
-  }
-
-  const handleZwSyncNow = async () => {
-    setZwSyncing(true)
-    try {
-      await zwaveApi.syncNow()
-      toast.success(t.zwaveSyncStarted)
-    } catch {
-      toast.error(t.failedToStartZwaveSync)
-    } finally {
-      setZwSyncing(false)
-    }
-  }
-
   const handleSave = async () => {
     // Canvas prefs (alignment, hide-IP) persist on change; only the backend
     // status-check interval needs an API round-trip.
@@ -340,54 +155,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         service_check_enabled: serviceCheckEnabled,
         service_check_interval: serviceInterval,
       })
-      if (pmConfig) {
-        // Connection config (host/port/token/verify) is env-only; only the
-        // auto-sync activation is persisted.
-        await proxmoxApi.saveConfig({
-          sync_enabled: pmSyncEnabled,
-          sync_interval: pmInterval,
-        })
-      }
-      if (urConfig) {
-        // Connection config (host/port/key/verify) is env-only. Clamped as for
-        // UniFi: the input's min/max never stop a typed value, and a 422 here
-        // would abort the save after the configs above already persisted.
-        const clamped = Math.min(UNRAID_MAX_INTERVAL, Math.max(UNRAID_MIN_INTERVAL, Math.round(urInterval)))
-        if (clamped !== urInterval) setUrInterval(clamped)
-        await unraidApi.saveConfig({
-          sync_enabled: urSyncEnabled,
-          sync_interval: clamped,
-          include_offline: urIncludeOffline,
-        })
-      }
-      if (zbConfig) {
-        // MQTT connection config is env-only; only the activation is persisted.
-        await zigbeeApi.saveConfig({
-          sync_enabled: zbSyncEnabled,
-          sync_interval: zbInterval,
-          include_mesh_links: zbMeshLinks,
-        })
-      }
-      if (zwConfig) {
-        await zwaveApi.saveConfig({
-          sync_enabled: zwSyncEnabled,
-          sync_interval: zwInterval,
-        })
-      }
-      if (unConfig) {
-        // Connection config is env-only; the activation and which of the
-        // controller's three inventories to pull are what persist.
-        // Clamp: the input's min/max never stopped a typed value, and a
-        // sync_interval outside the range 422s — which would abort the save
-        // after the configs above already persisted.
-        const clamped = Math.min(UNIFI_MAX_INTERVAL, Math.max(UNIFI_MIN_INTERVAL, Math.round(unInterval)))
-        if (clamped !== unInterval) setUnInterval(clamped)
-        await unifiApi.saveConfig({
-          sync_enabled: unSyncEnabled,
-          sync_interval: clamped,
-          modes: unModes,
-        })
-      }
+      // In turn: one failing stops the rest, and the toast reports it.
+      for (const sync of [pm, ur, zb, zw, un, om, ts]) await sync.save()
       toast.success(t.settingsSaved)
       onClose()
     } catch {
@@ -577,293 +346,166 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           {/* Git sync — reads GIT_SYNC_* and runs a push; nothing to save. */}
           {!STANDALONE && <GitSyncSettings />}
 
-          {/* Zigbee auto-sync */}
-          {!STANDALONE && zbConfig && (
-            <MeshAutoSync
-              source="Zigbee"
-              accent="#39d353"
-              hostConfigured={zbConfig.host_configured}
-              envHostVar="ZIGBEE_MQTT_HOST"
-              enabled={zbSyncEnabled}
-              onEnabledChange={setZbSyncEnabled}
-              interval={zbInterval}
-              onIntervalChange={setZbInterval}
-              description={t.zigbeeDescription}
-              syncing={zbSyncing}
-              onSyncNow={handleZbSyncNow}
-              options={
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs text-foreground">
-                    {t.zigbeeMeshLinks}
-                    <span className="block text-[10px] text-muted-foreground leading-tight">
-                      {t.zigbeeMeshLinksHint}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={zbMeshLinks}
-                    onChange={(e) => setZbMeshLinks(e.target.checked)}
-                    className="cursor-pointer"
-                    style={{ accentColor: '#39d353' }}
-                    aria-label={t.zigbeeMeshLinksAria}
-                  />
-                </label>
-              }
+          {/* Importer auto-sync. Each renders once its config has loaded. */}
+          <AutoSyncSection
+            importer="zigbee"
+            sync={zb}
+            ready={zb.config?.host_configured ?? false}
+            missing={<>{t.noMqttHostPrefix}<span className="font-mono">ZIGBEE_MQTT_HOST</span>{t.noMqttHostSuffix}</>}
+            description={t.zigbeeDescription}
+          >
+            <SyncOption
+              label={t.zigbeeMeshLinks}
+              hint={t.zigbeeMeshLinksHint}
+              checked={zb.extra.include_mesh_links}
+              onChange={(v) => zb.setExtra((e) => ({ ...e, include_mesh_links: v }))}
+              ariaLabel={t.zigbeeMeshLinksAria}
+              accent={IMPORTER.zigbee.accent}
             />
-          )}
+          </AutoSyncSection>
 
-          {/* Z-Wave auto-sync */}
-          {!STANDALONE && zwConfig && (
-            <MeshAutoSync
-              source="Z-Wave"
-              accent="#a855f7"
-              hostConfigured={zwConfig.host_configured}
-              envHostVar="ZWAVE_MQTT_HOST"
-              enabled={zwSyncEnabled}
-              onEnabledChange={setZwSyncEnabled}
-              interval={zwInterval}
-              onIntervalChange={setZwInterval}
-              description={t.zwaveDescription}
-              syncing={zwSyncing}
-              onSyncNow={handleZwSyncNow}
+          <AutoSyncSection
+            importer="zwave"
+            sync={zw}
+            ready={zw.config?.host_configured ?? false}
+            missing={<>{t.noMqttHostPrefix}<span className="font-mono">ZWAVE_MQTT_HOST</span>{t.noMqttHostSuffix}</>}
+            description={t.zwaveDescription}
+          />
+
+          <AutoSyncSection
+            importer="proxmox"
+            sync={pm}
+            ready={pm.config?.token_configured ?? false}
+            missing={<>
+              {t.proxmoxNoTokenPrefix}<span className="font-mono">PROXMOX_TOKEN_ID</span>{t.proxmoxNoTokenAnd}
+              <span className="font-mono">PROXMOX_TOKEN_SECRET</span>{t.proxmoxNoTokenOr}
+              <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxNoTokenSuffix}
+            </>}
+            description={t.proxmoxDescription}
+            syncNote={t.proxmoxReSyncHint}
+            syncBlocked={pm.config && !pm.config.host && (pm.config.endpoints ?? []).length === 0 ? (
+              <p className="text-[10px] text-warning leading-tight pt-1">
+                {t.proxmoxSetHostPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxSetHostSuffix}
+              </p>
+            ) : undefined}
+          >
+            {(pm.config?.endpoints ?? []).length > 0 && (
+              <div className="space-y-1">
+                <span className="text-xs text-muted-foreground">{t.serversSynced}</span>
+                <ul className="space-y-0.5" aria-label={t.proxmoxServersSyncedAria}>
+                  {(pm.config?.endpoints ?? []).map((ep) => (
+                    <li key={`${ep.host}:${ep.port}`} className="flex items-center gap-2 text-xs">
+                      {ep.name && <span className="text-foreground">{ep.name}</span>}
+                      <span className="font-mono text-muted-foreground">{ep.host}:{ep.port}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-[10px] text-muted-foreground leading-tight">
+                  {t.proxmoxServersFromPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxServersFromAnd}
+                  <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxServersFromSuffix}
+                </p>
+              </div>
+            )}
+          </AutoSyncSection>
+
+          <AutoSyncSection
+            importer="unraid"
+            sync={ur}
+            ready={Boolean(ur.config?.api_key_configured && ur.config.host)}
+            missing={<>
+              {t.unraidNoServerPrefix}<span className="font-mono">UNRAID_HOST</span>{t.unraidNoServerAnd}
+              <span className="font-mono">UNRAID_API_KEY</span>{t.unraidNoServerSuffix}
+            </>}
+            toggleLabel={t.unraidAutoSyncInventory}
+            description={t.unraidDescription}
+          >
+            <SyncOption
+              label={t.includeStopped}
+              checked={ur.extra.include_offline}
+              onChange={(v) => ur.setExtra((e) => ({ ...e, include_offline: v }))}
+              ariaLabel={t.includeStoppedAria}
+              accent={IMPORTER.unraid.accent}
             />
-          )}
+          </AutoSyncSection>
 
-          {/* Proxmox auto-sync */}
-          {!STANDALONE && pmConfig && (
-          <div className="pt-3 border-t border-border space-y-2">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.autoSyncTitle('Proxmox')}</span>
-            {!pmConfig.token_configured ? (
-              <p className="text-[10px] text-warning leading-tight">
-                {t.proxmoxNoTokenPrefix}<span className="font-mono">PROXMOX_TOKEN_ID</span>{t.proxmoxNoTokenAnd}
-                <span className="font-mono">PROXMOX_TOKEN_SECRET</span>{t.proxmoxNoTokenOr}
-                <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxNoTokenSuffix}
+          <AutoSyncSection
+            importer="unifi"
+            sync={un}
+            ready={un.config?.credentials_configured ?? false}
+            missing={<>
+              {t.unifiNoCredsPrefix}<span className="font-mono">UNIFI_API_KEY</span>{t.unifiNoCredsOr}
+              <span className="font-mono">UNIFI_USER</span>{t.unifiNoCredsAnd}
+              <span className="font-mono">UNIFI_PASS</span>{t.unifiNoCredsSuffix}
+            </>}
+            syncDisabled={!anyUnifiSource}
+            syncBlocked={un.config && !un.config.host ? (
+              <p className="text-[10px] text-warning leading-tight pt-1">
+                {t.unifiSetHostPrefix}<span className="font-mono">UNIFI_HOST</span>{t.unifiSetHostSuffix}
               </p>
-            ) : (
-              <>
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs text-foreground">{t.proxmoxAutoSyncInventory}</span>
-                  <input
-                    type="checkbox"
-                    checked={pmSyncEnabled}
-                    onChange={(e) => setPmSyncEnabled(e.target.checked)}
-                    className="cursor-pointer accent-[#e57000]"
-                    aria-label={t.toggleProxmoxAutoSync}
-                  />
-                </label>
-                <div className={pmSyncEnabled ? 'space-y-1.5' : 'space-y-1.5 opacity-50 pointer-events-none'}>
-                  <label className="text-xs text-muted-foreground">{t.syncInterval}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={300}
-                      max={86400}
-                      value={pmInterval}
-                      onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) setPmInterval(v) }}
-                      className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none focus:border-[#e57000]"
-                      aria-label={t.syncIntervalAria('Proxmox')}
-                    />
-                    <span className="text-xs text-muted-foreground">{t.seconds}</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground leading-tight">
-                    {t.proxmoxDescription}
-                  </p>
-                </div>
-                {(pmConfig.endpoints ?? []).length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-xs text-muted-foreground">{t.serversSynced}</span>
-                    <ul className="space-y-0.5" aria-label={t.proxmoxServersSyncedAria}>
-                      {(pmConfig.endpoints ?? []).map((ep) => (
-                        <li key={`${ep.host}:${ep.port}`} className="flex items-center gap-2 text-xs">
-                          {ep.name && <span className="text-foreground">{ep.name}</span>}
-                          <span className="font-mono text-muted-foreground">{ep.host}:{ep.port}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="text-[10px] text-muted-foreground leading-tight">
-                      {t.proxmoxServersFromPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxServersFromAnd}
-                      <span className="font-mono">PROXMOX_ENDPOINTS</span>{t.proxmoxServersFromSuffix}
-                    </p>
-                  </div>
-                )}
-                {pmConfig.host || (pmConfig.endpoints ?? []).length > 0 ? (
-                  <div className="flex items-center gap-2 pt-1">
-                    <Button
-                      variant="outline"
-                      onClick={handleSyncNow}
-                      disabled={pmSyncing}
-                      className="h-7 text-xs border-[#e57000] text-[#e57000] hover:bg-[#e57000]/10"
-                    >
-                      {pmSyncing ? t.syncing : t.reSyncNow}
-                    </Button>
-                    <span className="text-[10px] text-muted-foreground leading-tight">
-                      {t.proxmoxReSyncHint}
-                    </span>
-                  </div>
-                ) : (
-                  <p className="text-[10px] text-warning leading-tight pt-1">
-                    {t.proxmoxSetHostPrefix}<span className="font-mono">PROXMOX_HOST</span>{t.proxmoxSetHostSuffix}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-          )}
-          {/* Unraid auto-sync */}
-          {!STANDALONE && urConfig && (
-          <div className="pt-3 border-t border-border space-y-2">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.autoSyncTitle('Unraid')}</span>
-            {!(urConfig.api_key_configured && urConfig.host) ? (
-              <p className="text-[10px] text-warning leading-tight">
-                {t.unraidNoServerPrefix}<span className="font-mono">UNRAID_HOST</span>{t.unraidNoServerAnd}
-                <span className="font-mono">UNRAID_API_KEY</span>{t.unraidNoServerSuffix}
-              </p>
-            ) : (
-              <>
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs text-foreground">{t.unraidAutoSyncInventory}</span>
-                  <input
-                    type="checkbox"
-                    checked={urSyncEnabled}
-                    onChange={(e) => setUrSyncEnabled(e.target.checked)}
-                    className="cursor-pointer accent-[#e22828]"
-                    aria-label={t.toggleUnraidAutoSync}
-                  />
-                </label>
-                <div className={urSyncEnabled ? 'space-y-1.5' : 'space-y-1.5 opacity-50 pointer-events-none'}>
-                  <label className="text-xs text-muted-foreground">{t.syncInterval}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={300}
-                      max={86400}
-                      value={urInterval}
-                      onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) setUrInterval(v) }}
-                      className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none focus:border-[#e22828]"
-                      aria-label={t.syncIntervalAria('Unraid')}
-                    />
-                    <span className="text-xs text-muted-foreground">{t.seconds}</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground leading-tight">
-                    {t.unraidDescription}
-                  </p>
-                </div>
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs text-foreground">{t.includeStopped}</span>
-                  <input
-                    type="checkbox"
-                    checked={urIncludeOffline}
-                    onChange={(e) => setUrIncludeOffline(e.target.checked)}
-                    className="cursor-pointer accent-[#e22828]"
-                    aria-label={t.includeStoppedAria}
-                  />
-                </label>
-                <div className="flex items-center gap-2 pt-1">
-                  <Button
-                    variant="outline"
-                    onClick={handleUrSyncNow}
-                    disabled={urSyncing}
-                    className="h-7 text-xs border-[#e22828] text-[#e22828] hover:bg-[#e22828]/10"
-                  >
-                    {urSyncing ? t.syncingThreeDots : t.reSyncNow}
-                  </Button>
-                  <span className="text-[10px] text-muted-foreground leading-tight">
-                    {t.meshReSyncHint}
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
-          )}
-          {/* UniFi auto-sync */}
-          {!STANDALONE && unConfig && (
-          <div className="pt-3 border-t border-border space-y-2">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.autoSyncTitle('UniFi')}</span>
-            {!unConfig.credentials_configured ? (
-              <p className="text-[10px] text-warning leading-tight">
-                {t.unifiNoCredsPrefix}<span className="font-mono">UNIFI_API_KEY</span>{t.unifiNoCredsOr}
-                <span className="font-mono">UNIFI_USER</span>{t.unifiNoCredsAnd}
-                <span className="font-mono">UNIFI_PASS</span>{t.unifiNoCredsSuffix}
-              </p>
-            ) : (
-              <>
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="text-xs text-foreground">{t.unifiAutoSyncInventory}</span>
-                  <input
-                    type="checkbox"
-                    checked={unSyncEnabled}
-                    onChange={(e) => setUnSyncEnabled(e.target.checked)}
-                    className="cursor-pointer accent-[#0559c9]"
-                    aria-label={t.toggleUnifiAutoSync}
-                  />
-                </label>
-                <div className={unSyncEnabled ? 'space-y-1.5' : 'space-y-1.5 opacity-50 pointer-events-none'}>
-                  <label className="text-xs text-muted-foreground">{t.syncInterval}</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={300}
-                      max={86400}
-                      value={unInterval}
-                      onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) setUnInterval(v) }}
-                      className="w-24 px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none focus:border-[#0559c9]"
-                      aria-label={t.syncIntervalAria('UniFi')}
-                    />
-                    <span className="text-xs text-muted-foreground">{t.seconds}</span>
-                  </div>
-                </div>
-                {/* Which of the controller's three inventories to pull. Applies
-                    to auto-sync and to Re-sync now, not to the import modal,
-                    which asks each time. */}
-                <div className="space-y-1.5 pt-1">
-                  <span className="text-xs text-muted-foreground">{t.importFrom}</span>
-                  {UNIFI_SOURCES.map((src) => {
-                    const source = t.unifiSources[src.key]
-                    return (
-                      <label key={src.key} className="flex items-start justify-between gap-2 cursor-pointer">
-                        <span className="min-w-0">
-                          <span className="text-xs text-foreground">{source.label}</span>
-                          <span className="block text-[10px] text-muted-foreground leading-tight">{source.hint}</span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={unModes[src.key]}
-                          onChange={(e) => setUnModes((m) => ({ ...m, [src.key]: e.target.checked }))}
-                          className="mt-0.5 cursor-pointer accent-[#0559c9]"
-                          aria-label={t.importSourceAria(source.label)}
-                        />
-                      </label>
-                    )
-                  })}
-                  {!anyUnifiSource && (
-                    <p className="text-[10px] text-warning leading-tight">
-                      {t.selectAtLeastOneSource}
-                    </p>
-                  )}
-                </div>
-                {unConfig.host ? (
-                  <div className="flex items-center gap-2 pt-1">
-                    <Button
-                      variant="outline"
-                      onClick={handleUnSyncNow}
-                      disabled={unSyncing || !anyUnifiSource}
-                      className="h-7 text-xs border-[#0559c9] text-[#0559c9] hover:bg-[#0559c9]/10"
-                    >
-                      {unSyncing ? t.syncing : t.reSyncNow}
-                    </Button>
-                    <span className="text-[10px] text-muted-foreground leading-tight">
-                      {t.meshReSyncHint}
-                    </span>
-                  </div>
-                ) : (
-                  <p className="text-[10px] text-warning leading-tight pt-1">
-                    {t.unifiSetHostPrefix}<span className="font-mono">UNIFI_HOST</span>{t.unifiSetHostSuffix}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-          )}
+            ) : undefined}
+          >
+            <SourcePicker
+              sources={unifiSources}
+              modes={un.extra.modes}
+              onChange={(key, v) => un.setExtra((e) => ({ modes: { ...e.modes, [key]: v } }))}
+              ariaLabel={t.importSourceAria}
+              accent={IMPORTER.unifi.accent}
+            />
+          </AutoSyncSection>
+
+          <AutoSyncSection
+            importer="omada"
+            sync={om}
+            ready={Boolean(om.config?.credentials_configured && om.config.url)}
+            missing={<>
+              {t.omadaNoControllerPrefix}<span className="font-mono">OMADA_URL</span>{t.omadaNoControllerComma}
+              <span className="font-mono">OMADA_CLIENT_ID</span>{t.omadaNoControllerAnd}
+              <span className="font-mono">OMADA_CLIENT_SECRET</span>{t.omadaNoControllerSuffix}
+            </>}
+            syncDisabled={!anyOmadaSource}
+          >
+            <SourcePicker
+              sources={omadaSources}
+              modes={om.extra.modes}
+              onChange={(key, v) => om.setExtra((e) => ({ modes: { ...e.modes, [key]: v } }))}
+              ariaLabel={t.sourceImportOmadaAria}
+              accent={IMPORTER.omada.accent}
+            />
+          </AutoSyncSection>
+
+          <AutoSyncSection
+            importer="tailscale"
+            sync={ts}
+            ready={ts.config?.credentials_configured ?? false}
+            missing={<>
+              {t.tailscaleNoCredentialPrefix}<span className="font-mono">TAILSCALE_OAUTH_CLIENT_ID</span>{t.tailscaleNoCredentialAnd}
+              <span className="font-mono">TAILSCALE_OAUTH_CLIENT_SECRET</span>{t.tailscaleNoCredentialOr}
+              <span className="font-mono">TAILSCALE_API_KEY</span>{t.tailscaleNoCredentialSuffix}
+            </>}
+            toggleLabel={t.tailscaleAutoSyncInventory}
+            syncNote={t.tailscaleSyncNote}
+          >
+            {/* The filters apply to auto-sync and to Re-sync now, not to the
+                import modal, which asks each time. */}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs text-muted-foreground" htmlFor="ts-sync-tags">{t.tailscaleTags}</label>
+              <input
+                id="ts-sync-tags"
+                value={ts.extra.tags}
+                onChange={(ev) => { const tags = ev.target.value; ts.setExtra((e) => ({ ...e, tags })) }}
+                placeholder={t.tailscaleTagsPlaceholder}
+                className="w-full px-2 py-1 rounded-md text-xs font-mono bg-background border border-border text-foreground focus:outline-none"
+                aria-label={t.tailscaleTagsAria}
+              />
+              <SyncOption
+                label={t.tailscaleIncludeShared}
+                checked={ts.extra.include_shared}
+                onChange={(v) => ts.setExtra((e) => ({ ...e, include_shared: v }))}
+                ariaLabel={t.tailscaleIncludeSharedAria}
+                accent={IMPORTER.tailscale.accent}
+              />
+            </div>
+          </AutoSyncSection>
           </div>
         </div>
 
@@ -871,8 +513,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           <Button variant="ghost" onClick={onClose}>{t.cancel}</Button>
           <Button
             onClick={handleSave}
-            disabled={saving || unifiBlocksSave}
-            title={unifiBlocksSave ? t.saveBlockedTitle : undefined}
+            disabled={saving || unifiBlocksSave || omadaBlocksSave}
+            title={
+              unifiBlocksSave ? t.saveBlockedTitle
+                : omadaBlocksSave ? t.saveBlockedOmadaTitle
+                : undefined
+            }
             style={{ background: '#00d4ff', color: '#0d1117' }}
           >
             {saving ? t.saving : t.save}

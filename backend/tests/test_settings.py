@@ -445,3 +445,195 @@ async def test_update_settings_cannot_change_the_env_only_switch(client: AsyncCl
         assert mock_settings.status_checker_enabled is False
     assert res.status_code == 200
     assert res.json()["status_checker_enabled"] is False
+
+
+def test_omada_overrides_carry_sync_and_modes_only(tmp_path):
+    """The Omada connection config and secret are env-only: saving writes only
+    the auto-sync activation and import modes, and loading never reads the rest
+    back over the env values."""
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.omada_url = "https://omada.lan:8043"
+    s.omada_id = "c1d2"
+    s.omada_client_id = "client"
+    s.omada_client_secret = "supersecret"
+    s.omada_site = "Home"
+    s.omada_sync_enabled = True
+    s.omada_sync_interval = 900
+    s.omada_import_clients = True
+    s.save_overrides()
+    raw = (tmp_path / "scan_config.json").read_text()
+    assert "supersecret" not in raw
+    written = json.loads(raw)
+    for key in ("omada_url", "omada_id", "omada_client_id", "omada_site", "omada_verify_tls"):
+        assert key not in written
+    assert written["omada_sync_interval"] == 900
+    assert written["omada_import_clients"] is True
+
+    fresh = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    fresh.omada_url = "https://other.lan"
+    (tmp_path / "scan_config.json").write_text(json.dumps({
+        **written,
+        "omada_url": "",
+        "omada_site": "Stale",
+    }))
+    fresh.load_overrides()
+    assert fresh.omada_url == "https://other.lan"
+    assert fresh.omada_site == ""
+    assert fresh.omada_sync_enabled is True
+    assert fresh.omada_sync_interval == 900
+    assert fresh.omada_import_clients is True
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", ""),
+        ("192.168.0.2:8043", "https://192.168.0.2:8043"),
+        ("HTTPS://Omada.LAN:8043/", "https://omada.lan:8043"),
+        ("https://euw1-omada-northbound.tplinkcloud.com", "https://euw1-omada-northbound.tplinkcloud.com"),
+        ("ftp://omada.lan", ""),
+    ],
+)
+def test_omada_effective_url_is_normalized(tmp_path, raw, expected):
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.omada_url = raw
+    assert s.omada_effective_url == expected
+
+
+def test_save_overrides_never_writes_tailscale_credentials(tmp_path):
+    """The credentials and the tailnet are env-only; only the sync fields persist."""
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.tailscale_api_key = "tskey-api-secret"
+    s.tailscale_oauth_client_id = "kCLIENTID"
+    s.tailscale_oauth_client_secret = "tskey-client-secret"
+    s.tailscale_tailnet = "example.com"
+    s.tailscale_sync_enabled = True
+    s.tailscale_sync_interval = 900
+    s.tailscale_include_shared = True
+    s.tailscale_tag_filter = ["tag:server"]
+    s.save_overrides()
+    raw = (tmp_path / "scan_config.json").read_text()
+    for secret in ("tskey-api-secret", "kCLIENTID", "tskey-client-secret", "example.com"):
+        assert secret not in raw
+    written = json.loads(raw)
+    assert written["tailscale_sync_enabled"] is True
+    assert written["tailscale_sync_interval"] == 900
+    assert written["tailscale_include_shared"] is True
+    assert written["tailscale_tag_filter"] == ["tag:server"]
+
+
+def test_tailscale_overrides_are_read_back_without_touching_the_env(tmp_path):
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.tailscale_tailnet = "example.com"  # as if set from env
+    (tmp_path / "scan_config.json").write_text(json.dumps({
+        "tailscale_tailnet": "-",
+        "tailscale_api_key": "key-from-file",
+        "tailscale_sync_enabled": True,
+        "tailscale_sync_interval": 600,
+        "tailscale_include_shared": True,
+        "tailscale_tag_filter": ["tag:nas"],
+    }))
+    s.load_overrides()
+    assert s.tailscale_tailnet == "example.com"
+    assert s.tailscale_api_key == ""
+    assert s.tailscale_sync_enabled is True
+    assert s.tailscale_sync_interval == 600
+    assert s.tailscale_include_shared is True
+    assert s.tailscale_tag_filter == ["tag:nas"]
+
+
+def test_tailscale_credentials_configured_needs_a_whole_credential(tmp_path):
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    assert s.tailscale_credentials_configured is False
+    s.tailscale_oauth_client_id = "k"
+    assert s.tailscale_credentials_configured is False
+    s.tailscale_oauth_client_secret = "s"
+    assert s.tailscale_credentials_configured is True
+    s.tailscale_oauth_client_id = ""
+    s.tailscale_oauth_client_secret = ""
+    s.tailscale_api_key = "tskey-api-x"
+    assert s.tailscale_credentials_configured is True
+
+
+def test_sync_kinds_match_the_scheduler_registry():
+    """config.SYNC_KINDS drives what is persisted; the scheduler drives what runs."""
+    from app.core.config import SYNC_KINDS
+    from app.core.scheduler import SYNC_IMPORTERS
+
+    assert set(SYNC_KINDS) == set(SYNC_IMPORTERS)
+    assert len(SYNC_KINDS) == len(set(SYNC_KINDS))
+
+
+def test_save_overrides_writes_every_importer_sync_key_by_its_legacy_name(tmp_path):
+    """Older installs read these exact keys back; the loop must not rename them."""
+    from app.core.config import SYNC_KINDS
+
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    for i, kind in enumerate(SYNC_KINDS):
+        setattr(s, f"{kind}_sync_enabled", i % 2 == 0)
+        setattr(s, f"{kind}_sync_interval", 300 + i)
+    s.save_overrides()
+    written = json.loads((tmp_path / "scan_config.json").read_text())
+    for i, kind in enumerate(SYNC_KINDS):
+        assert written[f"{kind}_sync_enabled"] is (i % 2 == 0)
+        assert written[f"{kind}_sync_interval"] == 300 + i
+
+
+def test_load_overrides_reads_a_pre_refactor_file_for_every_importer(tmp_path):
+    """A scan_config.json written by the hand-listed save_overrides still loads."""
+    legacy = {
+        "proxmox_sync_enabled": True, "proxmox_sync_interval": 601,
+        "unraid_sync_enabled": True, "unraid_sync_interval": 602, "unraid_sync_include_offline": False,
+        "zigbee_sync_enabled": True, "zigbee_sync_interval": 603, "zigbee_sync_include_mesh_links": True,
+        "zwave_sync_enabled": True, "zwave_sync_interval": 604,
+        "unifi_sync_enabled": True, "unifi_sync_interval": 605, "unifi_import_known_clients": True,
+        "omada_sync_enabled": True, "omada_sync_interval": 606, "omada_import_clients": True,
+        "tailscale_sync_enabled": True, "tailscale_sync_interval": 607,
+        "tailscale_include_shared": True, "tailscale_tag_filter": ["tag:server"],
+    }
+    (tmp_path / "scan_config.json").write_text(json.dumps(legacy))
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.load_overrides()
+    for key, value in legacy.items():
+        assert getattr(s, key) == value, key
+
+
+def test_sync_overrides_round_trip(tmp_path):
+    from app.core.config import SYNC_KINDS
+
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    for kind in SYNC_KINDS:
+        setattr(s, f"{kind}_sync_enabled", True)
+        setattr(s, f"{kind}_sync_interval", 1800)
+    s.save_overrides()
+    fresh = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    fresh.load_overrides()
+    for kind in SYNC_KINDS:
+        assert getattr(fresh, f"{kind}_sync_enabled") is True
+        assert getattr(fresh, f"{kind}_sync_interval") == 1800
+
+
+def test_load_overrides_without_a_file_keeps_defaults(tmp_path, caplog):
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    s.load_overrides()
+    assert s.status_checker_interval == 60
+    assert "Ignoring unreadable" not in caplog.text
+
+
+def test_load_overrides_logs_a_corrupt_file_instead_of_raising(tmp_path, caplog):
+    s = Settings(secret_key="x", sqlite_path=str(tmp_path / "homelab.db"))
+    (tmp_path / "scan_config.json").write_text("{not json")
+    s.load_overrides()
+    assert s.status_checker_interval == 60
+    assert "Ignoring unreadable" in caplog.text
+
+
+async def test_update_settings_failure_hides_the_exception_text(client: AsyncClient, headers):
+    def boom() -> None:
+        raise OSError("/app/data/scan_config.json: Permission denied")
+
+    with patch("app.api.routes.settings.settings") as mock_settings:
+        mock_settings.save_overrides = boom
+        res = await client.post("/api/v1/settings", json={"interval_seconds": 120}, headers=headers)
+    assert res.status_code == 500
+    assert res.json()["detail"] == "Could not apply the settings"

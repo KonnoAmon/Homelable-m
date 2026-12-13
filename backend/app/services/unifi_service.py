@@ -3,45 +3,27 @@
 Two ways in, same classic endpoints (/api/s/<site>/stat/device & co.):
 
 - a session cookie from POST /api/auth/login (UniFi OS) or /api/login (legacy);
-- an API key sent as ``X-API-KEY``, no login at all — the only way into a
-  Fabric console, which holds no local users (#612). Not documented by
-  Ubiquiti for the classic API (only for the Integration API), but answered
-  200 on stat/device, stat/sta and list/user by a real console.
+- an API key sent as ``X-API-KEY`` — the only way into a Fabric console
+  (undocumented for the classic API, but answered).
 
 Supports both legacy UniFi Controller (port 8443) and UniFi OS (port 443).
 """
-import contextlib
 import logging
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-from app.services.zigbee_service import merge_zigbee_properties
-
 logger = logging.getLogger(__name__)
 
-# Same NodeProperty shape and the same visibility-preservation rules, so the
-# re-sync update path reuses the contract verbatim.
-merge_unifi_properties = merge_zigbee_properties
 
 
 class UnifiApiError(ConnectionError):
-    """No UniFi API path answered 200 for a request.
-
-    Distinct from "the controller answered with an empty list": a wrong site
-    name returns 401 ``api.err.NoSiteContext``, which must not read as a healthy
-    controller with nothing in it. Subclasses ConnectionError so the routes map
-    it to a 502 like any other upstream failure.
-    """
+    """No UniFi API path answered 200 (e.g. a wrong site), as opposed to an empty list. Maps to 502."""
 
 
 class UnifiLoginError(ConnectionError):
-    """The controller refused or never answered the login, with the reason.
-
-    One catch-all "invalid credentials or unreachable host" made a closed port,
-    a UI.com account with MFA and a wrong password indistinguishable (#551).
-    """
+    """The login failed, with the specific reason (closed port, MFA, wrong password…)."""
 
 
 # UniFi OS answers a cloud (UI.com) account with MFA enabled with this
@@ -74,6 +56,8 @@ class _Auth:
 # data; the UI buckets both under one UniFi filter.
 SOURCE_INFRA = "unifi"
 SOURCE_CLIENT = "unifi-client"
+# device_inventory_links.discovery_source of an infra device's uplink.
+SOURCE_UPLINK = "unifi_uplink"
 
 # Map UniFi device type codes to homelable node types
 _TYPE_MAP: dict[str, str] = {
@@ -97,12 +81,7 @@ async def test_unifi_connection(
     active_clients: bool = False,
     api_key: str = "",
 ) -> tuple[bool, str, dict[str, int]]:
-    """Test the controller and count what each selected source holds.
-
-    Infrastructure is always counted — it doubles as the reachability check.
-    The client sources are counted only when asked, so the UI can show how many
-    rows a box would import before the user ticks it; list/user runs long.
-    """
+    """Count each selected source; infrastructure always (it is the reachability check)."""
     counts: dict[str, int] = {}
     try:
         client = httpx.AsyncClient(verify=verify_tls, timeout=10.0)
@@ -131,6 +110,7 @@ async def test_unifi_connection(
     except httpx.ConnectError as exc:
         return False, f"Cannot reach {host}:{port} — {exc}", counts
     except Exception as exc:
+        logger.exception("Unexpected error testing the UniFi connection")
         return False, str(exc), counts
 
 
@@ -146,19 +126,10 @@ async def fetch_unifi_inventory(
     active_clients: bool = False,
     api_key: str = "",
 ) -> list[dict[str, Any]]:
-    """Fetch the selected UniFi sources and return normalized dicts.
+    """Fetch the selected sources as normalized dicts, merged by MAC (live data wins).
 
-    Three sources, three different things (see README):
-
-    - ``infrastructure`` — ``stat/device``, the adopted gear (AP, switch,
-      gateway). Carries IP, model and firmware.
-    - ``known_clients`` — ``list/user``, every client the controller has ever
-      recorded. Persistent but thin: no IP, no point of attachment.
-    - ``active_clients`` — ``stat/sta``, the sessions live right now. Carries
-      the IP and the AP or switch port the client hangs off.
-
-    A MAC seen by more than one source is merged once, live data winning over
-    the persistent record.
+    ``infrastructure`` (stat/device), ``known_clients`` (list/user: every client
+    ever seen, no IP) and ``active_clients`` (stat/sta: live, with IP and uplink).
     """
     client = httpx.AsyncClient(verify=verify_tls, timeout=15.0)
     try:
@@ -166,8 +137,7 @@ async def fetch_unifi_inventory(
         if auth is None:
             raise ConnectionError("UniFi login failed: invalid credentials or unreachable host")
 
-        # Weakest source first: later sources overwrite the fields they know
-        # better, and `list/user` knows the least.
+        # Weakest source first, so richer ones overwrite.
         merged: dict[str, dict[str, Any]] = {}
         if known_clients:
             for raw in await _fetch_known_clients(client, host, port, site, auth):
@@ -229,7 +199,6 @@ async def _authenticate(
     if not cookies:
         return None
     headers = {}
-    # UniFi OS requires X-CSRF-Token header
     if "csrf_token" in cookies:
         headers["X-CSRF-Token"] = cookies["csrf_token"]
     return _Auth(cookies=cookies, headers=headers)
@@ -254,7 +223,6 @@ async def _login(
     failures: list[str] = []
     rejected = False
 
-    # UniFi OS (Dream Machine series) uses /api/auth/login
     for path in ["/api/auth/login", "/api/login"]:
         try:
             r = await client.post(f"{base}{path}", json=payload, follow_redirects=True)
@@ -312,15 +280,9 @@ async def _get_list(
     paths: list[str],
     what: str,
 ) -> list[dict[str, Any]]:
-    """GET the first of ``paths`` that answers 200 and return its ``data`` list.
-
-    Raises UnifiApiError when none does, so a wrong site (401
-    ``api.err.NoSiteContext``) or a missing endpoint is reported instead of
-    passing for an empty result.
-    """
+    """The ``data`` list of the first of ``paths`` answering 200; UnifiApiError when none does."""
     base = f"https://{host}:{port}"
 
-    # Try UniFi OS proxy path first, then legacy path
     failures: list[str] = []
     key_refused = False
     for path in paths:
@@ -373,104 +335,6 @@ async def _fetch_devices(
     )
 
 
-async def fetch_unifi_topology(
-    host: str,
-    port: int,
-    site: str,
-    username: str = "",
-    password: str = "",
-    verify_tls: bool = False,
-    api_key: str = "",
-) -> dict[str, Any]:
-    """Return UniFi topology: LLDP edges between infra, client uplinks, infra MAC map."""
-    empty: dict[str, Any] = {
-        "lldp_edges": [], "client_uplinks": {}, "infra_macs": {}, "device_uplinks": {}, "stp_priorities": {}
-    }
-    client = httpx.AsyncClient(verify=verify_tls, timeout=15.0)
-    try:
-        auth = await _authenticate(client, host, port, username, password, api_key)
-        if auth is None:
-            return empty
-
-        infra_devices = await _fetch_devices(client, host, port, site, auth)
-        clients = await _fetch_clients(client, host, port, site, auth)
-
-        lldp_edges: list[tuple[str, str]] = []
-        infra_macs: dict[str, dict[str, str]] = {}
-
-        # device_uplinks: maps a UniFi device MAC → its uplink device MAC.
-        # When the uplink resolves to a known device, BFS can route correctly.
-        # When it doesn't (e.g. uplink is the router), the device is a core switch
-        # that should be wired directly to the BFS root.
-        device_uplinks: dict[str, str] = {}
-        # Maps device MAC → STP bridge priority (lower = closer to root bridge).
-        # UniFi exposes this as stp_priority at the top level of each switch device.
-        stp_priorities: dict[str, int] = {}
-
-        for device in infra_devices:
-            dev_mac = (device.get("mac") or "").lower()
-            raw_type = (device.get("type") or "").lower()
-            node_type = _TYPE_MAP.get(raw_type, "device")
-            name = device.get("name") or device.get("hostname") or dev_mac
-            if dev_mac:
-                infra_macs[dev_mac] = {"type": node_type, "name": name}
-            for neighbor in (device.get("lldp_table") or []):
-                neighbor_mac = (
-                    neighbor.get("chassis_id") or neighbor.get("lldp_chassis_id") or ""
-                ).lower()
-                if dev_mac and neighbor_mac and dev_mac != neighbor_mac:
-                    lldp_edges.append((dev_mac, neighbor_mac))
-            # Uplink field — present on switches/APs managed by UniFi.
-            # The uplink dict uses "mac" for the upstream device MAC (not "uplink_mac").
-            uplink = device.get("uplink") or {}
-            uplink_mac = (uplink.get("mac") or uplink.get("uplink_mac") or "").lower()
-            if dev_mac and uplink_mac and uplink_mac != dev_mac:
-                device_uplinks[dev_mac] = uplink_mac
-            # STP bridge priority — lowest value = root bridge. UniFi stores this
-            # as stp_priority on the switch device. Only meaningful for switches.
-            if raw_type.startswith("usw"):
-                stp_val = device.get("stp_priority")
-                if stp_val is None:
-                    # Also try nested locations some firmware versions use
-                    stp_val = (device.get("config") or {}).get("stp_priority")
-                if stp_val is not None:
-                    with contextlib.suppress(ValueError, TypeError):
-                        stp_priorities[dev_mac] = int(stp_val)
-
-        logger.info(
-            "unifi_topology: device_uplinks (%d entries): %s",
-            len(device_uplinks),
-            {infra_macs.get(k, {}).get("name", k): v for k, v in device_uplinks.items()},
-        )
-        logger.info(
-            "unifi_topology: stp_priorities (%d entries): %s",
-            len(stp_priorities),
-            {infra_macs.get(k, {}).get("name", k): v for k, v in sorted(stp_priorities.items(), key=lambda x: x[1])},
-        )
-
-        client_uplinks: dict[str, str] = {}
-        for sta in clients:
-            sta_mac = (sta.get("mac") or "").lower()
-            if not sta_mac:
-                continue
-            uplink = (sta.get("ap_mac") or sta.get("sw_mac") or "").lower()
-            if uplink:
-                client_uplinks[sta_mac] = uplink
-
-        return {
-            "lldp_edges": lldp_edges,
-            "client_uplinks": client_uplinks,
-            "infra_macs": infra_macs,
-            "device_uplinks": device_uplinks,
-            "stp_priorities": stp_priorities,
-        }
-    except Exception as exc:
-        logger.warning("UniFi topology fetch failed: %s", exc)
-        return empty
-    finally:
-        await client.aclose()
-
-
 async def _fetch_clients(
     client: httpx.AsyncClient,
     host: str,
@@ -499,11 +363,7 @@ async def _fetch_known_clients(
     site: str,
     auth: _Auth,
 ) -> list[dict[str, Any]]:
-    """Fetch every client the controller knows of (``list/user``).
-
-    Persistent records, kept after the client disconnects — and thin: a manual
-    entry carries little more than a MAC, a name and an OUI.
-    """
+    """Every client the controller ever recorded (``list/user``): persistent but thin."""
     return await _get_list(
         client,
         host,
@@ -518,11 +378,7 @@ async def _fetch_known_clients(
 
 
 def _prop(key: str, value: str, icon: str | None = None) -> dict[str, Any]:
-    """One NodeProperty row: ``{key, value, icon, visible}``.
-
-    ``visible`` is False because the whole inventory convention is opt-in — a
-    device carries more facts than a canvas should print.
-    """
+    """One NodeProperty row, hidden until the user opts in."""
     return {"key": key, "value": value, "icon": icon, "visible": False}
 
 
@@ -539,9 +395,6 @@ def _normalize(d: dict[str, Any]) -> dict[str, Any]:
 
     ieee = f"unifi-{mac}" if mac else f"unifi-{name}"
 
-    # NodeProperty rows: keyed, with an icon from PROPERTY_ICONS, hidden until
-    # the user opts in from the right panel — as the Proxmox and mesh importers
-    # build theirs.
     props: list[dict[str, Any]] = []
     if raw_type:
         props.append(_prop("UniFi type", raw_type, "Tag"))
@@ -565,22 +418,67 @@ def _normalize(d: dict[str, Any]) -> dict[str, Any]:
         "properties": props,
         "raw_type": raw_type,
         "source": SOURCE_INFRA,
+        "uplink": _uplink(d, mac),
+    }
+
+
+def _port(value: Any) -> int | None:
+    """A port number from a UniFi field (int or numeric string), else None."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _speed_label(mbps: Any) -> str | None:
+    """``1000`` → ``1 Gbps``, ``2500`` → ``2.5 Gbps``, ``100`` → ``100 Mbps``."""
+    n = _port(mbps)
+    if n is None:
+        return None
+    if n < 1000:
+        return f"{n} Mbps"
+    return f"{n / 1000:g} Gbps"
+
+
+def _uplink(d: dict[str, Any], mac: str) -> dict[str, str | None] | None:
+    """The device's upstream link from stat/device ``uplink``, or None.
+
+    ``uplink_mac`` is the upstream device; ``uplink.mac`` is this device's own
+    interface and must not be read as the parent. A wireless (mesh) uplink
+    points at the parent AP. A gateway's WAN uplink names a device outside the
+    import, which the caller drops.
+    """
+    up = d.get("uplink") or {}
+    parent = (up.get("uplink_mac") or up.get("uplink_ap_mac") or "").lower()
+    if not parent or parent == mac:
+        return None
+    if (up.get("type") or "").lower() == "wireless":
+        return {"mac": parent, "edge_type": "wifi", "label": None, "speed": None}
+
+    remote, local = _port(up.get("uplink_remote_port")), _port(up.get("port_idx"))
+    label = None
+    if remote is not None:
+        label = f"port {remote}" + (f" → {local}" if local is not None else "")
+    fibre = (up.get("media") or "").upper().startswith("SFP")
+    return {
+        "mac": parent,
+        "edge_type": "fibre" if fibre else "ethernet",
+        "label": label,
+        "speed": _speed_label(up.get("speed")),
     }
 
 
 def _normalize_client(d: dict[str, Any]) -> dict[str, Any] | None:
-    """Convert a UniFi client record (``list/user`` or ``stat/sta``) to a dict.
-
-    Returns None for a record with no MAC — the only key both endpoints
-    guarantee, and the one the inventory dedupes on.
-    """
+    """Convert a UniFi client record to a dict; None without a MAC (the dedup key)."""
     mac = (d.get("mac") or "").lower()
     if not mac:
         return None
 
     name = d.get("name") or d.get("hostname") or d.get("display_name") or mac
-    # stat/sta carries the live lease; list/user only ever a reservation.
-    ip = d.get("ip") or d.get("fixed_ip") or None
+    # Network 10.x reports the lease in `last_ip` only. `fixed_ip` last: it
+    # outlives a disabled reservation.
+    ip = d.get("ip") or d.get("last_ip") or d.get("fixed_ip") or None
     wired = d.get("is_wired")
 
     props: list[dict[str, Any]] = []
@@ -612,8 +510,6 @@ def _normalize_client(d: dict[str, Any]) -> dict[str, Any] | None:
         "ip": ip,
         "hostname": name,
         "label": name,
-        # UniFi says nothing reliable about what a client *is*; the user retypes
-        # it on approve, like any other discovery.
         "type": "computer",
         "vendor": d.get("oui") or None,
         "model": None,

@@ -41,6 +41,7 @@ describe('default (root) base', () => {
     expect(withBase('view')).toBe('/view')
     expect(withBase('brand/homelable.svg')).toBe('/brand/homelable.svg')
     expect(isLiveViewPath('/view')).toBe(true)
+    expect(isLiveViewPath('/view/')).toBe(true)
     expect(isLiveViewPath('/')).toBe(false)
     expect(resolveServerPath('/api/v1/media/abc.png')).toBe('/api/v1/media/abc.png')
   })
@@ -86,6 +87,12 @@ describe('isLiveViewPath', () => {
     expect(isLiveViewPath('/view', SUB)).toBe(false)
     expect(isLiveViewPath('/homelab/', SUB)).toBe(false)
     expect(isLiveViewPath('/homelab/viewer', SUB)).toBe(false)
+  })
+
+  it('also accepts the directory form with a trailing slash', () => {
+    expect(isLiveViewPath('/homelab/view/', SUB)).toBe(true)
+    expect(isLiveViewPath('/homelab/viewer/', SUB)).toBe(false)
+    expect(isLiveViewPath('/homelab/view/extra', SUB)).toBe(false)
   })
 })
 

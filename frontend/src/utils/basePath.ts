@@ -46,9 +46,15 @@ export function resolveServerPath(url: string, base: string = BASE_PATH): string
   return `${base}${url.slice(1)}`
 }
 
-/** Is this pathname the read-only live view (`/view`, `/homelab/view`)? */
+/**
+ * Is this pathname the read-only live view (`/view`, `/view/`, `/homelab/view`,
+ * `/homelab/view/`)? Both the file and directory forms are accepted so static
+ * hosts that serve `/view/index.html` keep working. The comparison stays exact:
+ * `/viewer` and `/view/anything` are not the live view.
+ */
 export function isLiveViewPath(pathname: string, base: string = BASE_PATH): boolean {
-  return pathname === withBase('view', base)
+  const liveView = withBase('view', base)
+  return pathname === liveView || pathname === `${liveView}/`
 }
 
 /**

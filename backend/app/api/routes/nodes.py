@@ -21,6 +21,7 @@ from app.services.inventory_sync import (
     facts_from_payload,
     facts_from_update,
     hydrated_node,
+    is_furniture,
     link_facts,
     load_devices_for,
     node_columns,
@@ -148,8 +149,26 @@ async def list_nodes(
     return [hydrated_node(n, devices.get(n.device_id or "")) for n in nodes]
 
 
+DEVICE_DESCRIPTION_DETAIL = (
+    "description is for canvas furniture only (group, groupRect, text). "
+    "On a device node, use notes, a visible property, or the node's documentation page."
+)
+
+
+def _reject_device_description(node_type: str | None, description: str | None) -> None:
+    """Refuse text a device node would drop: `link_facts` clears its `description`.
+
+    Empty or null passes, so a client echoing a node back still round-trips.
+    `/canvas/save` keeps dropping it instead: the canvas sends the field on
+    every node, and a 422 there would fail the whole save.
+    """
+    if description and not is_furniture(node_type):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=DEVICE_DESCRIPTION_DETAIL)
+
+
 @router.post("", response_model=NodeResponse, status_code=status.HTTP_201_CREATED)
 async def create_node(body: NodeCreate, db: AsyncSession = Depends(get_db), _: str = Depends(get_current_user)) -> Any:
+    _reject_device_description(body.type, body.description)
     data = body.model_dump()
     # `force` bypasses the duplicate guard below; it is not a Node column.
     force = data.pop("force", False)
@@ -220,17 +239,11 @@ async def update_node(
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
     sent = body.model_dump(exclude_unset=True)
-    # A node can never be its own parent: the canvas' parent walks assume an
-    # acyclic tree and a self-parent row freezes the node on screen (#370).
-    # Dropped rather than rejected so the rest of the edit still lands.
+    _reject_device_description(sent.get("type") or node.type, sent.get("description"))
+    # A self-parent is dropped (the canvas assumes an acyclic tree); the rest lands.
     if sent.get("parent_id") == node_id:
         sent.pop("parent_id")
-    # A `text` annotation is a caption, not a container. The canvas never nests
-    # anything under one, but the API is reachable without it (MCP write tools,
-    # scripts), and a device that lands there is read back as being *in* the
-    # annotation — its content is printed as the device's zone in the generated
-    # document (#446). Rejected rather than dropped: unlike a self-parent this is
-    # a wrong argument, not a slip, and the caller should hear about it.
+    # A `text` annotation is a caption, not a container: a wrong argument, so rejected.
     if sent.get("parent_id"):
         parent = await db.get(Node, sent["parent_id"])
         if parent is not None and parent.type == "text":

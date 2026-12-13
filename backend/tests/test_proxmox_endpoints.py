@@ -8,12 +8,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.proxmox import _persist_pending_import
+from app.api.routes.proxmox import _persist_pending_import, auto_sync
 from app.core.config import ProxmoxEndpoint, Settings, proxmox_sync_endpoints, settings
-from app.core.scheduler import _run_proxmox_sync
-from app.db.database import Base
 from app.db.models import InventoryDevice, ScanRun
 from app.services import proxmox_service as svc
 
@@ -253,7 +251,8 @@ async def test_sync_now_queues_one_run_per_endpoint(
 ) -> None:
     _legacy()
     settings.proxmox_endpoints = [_endpoint("pve2.lan", name="lab2")]
-    with patch("app.api.routes.proxmox._background_proxmox_import", new_callable=AsyncMock) as bg:
+    with patch("app.services.import_runs.run_import_job", new_callable=AsyncMock) as run_job, \
+         patch("app.api.routes.proxmox._import_job") as make_job:
         res = await client.post("/api/v1/proxmox/sync-now", headers=headers)
     assert res.status_code == 200, res.text
     assert [r["ranges"] for r in res.json()] == [["pve.lan:8006"], ["pve2.lan:8006"]]
@@ -262,10 +261,11 @@ async def test_sync_now_queues_one_run_per_endpoint(
 
     runs = (await db_session.execute(select(ScanRun))).scalars().all()
     assert sorted(r.ranges[0] for r in runs) == ["pve.lan:8006", "pve2.lan:8006"]
-    calls = bg.await_args_list
-    assert [c.args[1] for c in calls] == ["pve.lan", "pve2.lan"]
-    assert "name" not in calls[0].kwargs
-    assert calls[1].kwargs["name"] == "lab2"
+    # _import_job(host, port, token_id, token_secret, verify_tls, name), one per endpoint
+    assert [(c.args[0], c.args[5]) for c in make_job.call_args_list] == [("pve.lan", ""), ("pve2.lan", "lab2")]
+    # Each run gets its own endpoint's job.
+    assert sorted(c.args[0] for c in run_job.await_args_list) == sorted(r.id for r in runs)
+    assert [c.args[2] for c in run_job.await_args_list] == [make_job.return_value] * 2
 
 
 @pytest.mark.asyncio
@@ -289,8 +289,8 @@ async def test_sync_can_be_enabled_with_listed_endpoints_only(
 ) -> None:
     settings.proxmox_endpoints = [_endpoint("pve2.lan")]
     with patch.object(type(settings), "save_overrides", lambda self: None), \
-            patch("app.api.routes.proxmox.set_proxmox_sync_enabled"), \
-            patch("app.api.routes.proxmox.reschedule_proxmox_sync"):
+            patch("app.services.import_runs.set_sync_enabled"), \
+            patch("app.services.import_runs.reschedule_sync"):
         res = await client.post(
             "/api/v1/proxmox/config",
             json={"sync_enabled": True, "sync_interval": 900},
@@ -306,7 +306,7 @@ async def test_gui_pending_import_labels_its_run(
     client: AsyncClient, headers: dict, host: str, label: str
 ) -> None:
     settings.proxmox_endpoints = [_endpoint("pve2.lan", name="lab2")]
-    with patch("app.api.routes.proxmox._background_proxmox_import", new_callable=AsyncMock):
+    with patch("app.services.import_runs.run_import_job", new_callable=AsyncMock):
         res = await client.post(
             "/api/v1/proxmox/import-pending",
             json={"host": host, "port": 8006, "token_id": "x@pam!t", "token_secret": "x"},
@@ -318,26 +318,13 @@ async def test_gui_pending_import_labels_its_run(
 
 # --- scheduler -------------------------------------------------------------
 
-@pytest.fixture
-async def mem_db():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    await engine.dispose()
-
-
 @pytest.mark.asyncio
-async def test_auto_sync_runs_every_endpoint(mem_db) -> None:
+async def test_auto_sync_runs_every_endpoint(db_session: AsyncSession) -> None:
     _legacy()
-    settings.proxmox_sync_enabled = True
     settings.proxmox_endpoints = [_endpoint("pve2.lan", name="lab2")]
-    with patch("app.core.scheduler.AsyncSessionLocal", mem_db), \
-            patch("app.api.routes.proxmox._background_proxmox_import", new_callable=AsyncMock) as bg:
-        await _run_proxmox_sync()
+    with patch("app.services.import_runs.run_import_job", new_callable=AsyncMock) as job:
+        await auto_sync()
 
-    async with mem_db() as db:
-        runs = (await db.execute(select(ScanRun))).scalars().all()
-    assert sorted(r.ranges[0] for r in runs) == ["pve.lan:8006", "pve2.lan:8006"]
-    assert [c.args[1] for c in bg.await_args_list] == ["pve.lan", "pve2.lan"]
-    assert bg.await_args_list[1].kwargs == {"name": "lab2"}
+    runs = (await db_session.execute(select(ScanRun).order_by(ScanRun.started_at))).scalars().all()
+    assert [(r.ranges[0], r.label) for r in runs] == [("pve.lan:8006", "pve.lan"), ("pve2.lan:8006", "lab2")]
+    assert [c.args[0] for c in job.await_args_list] == [r.id for r in runs]

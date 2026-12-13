@@ -7,7 +7,7 @@
     "dev": "vite",
     "dev:demo": "VITE_STANDALONE=true vite --mode homelable-m --host 127.0.0.1 --port 5178 --strictPort",
     "build": "tsc -b && vite build",
-    "build:pages": "tsc -b && VITE_STANDALONE=true VITE_BASE_PATH=/Homelable-m/ VITE_CHECK_RELEASES=false vite build --mode homelable-m && touch dist/.nojekyll",
+    "build:pages": "tsc -b && VITE_STANDALONE=true VITE_BASE_PATH=/Homelable-m/ VITE_CHECK_RELEASES=false vite build --mode homelable-m && touch dist/.nojekyll && mkdir -p dist/view && cp dist/index.html dist/view/index.html",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",

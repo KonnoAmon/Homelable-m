@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { ImportSourceModal, type ImportSourceKey } from '../ImportSourceModal'
+import { useLocaleStore } from '@/lib/locale'
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  useLocaleStore.getState().setLocale('en')
+})
 
 function setup(overrides: Partial<{ open: boolean; onClose: () => void; onPick: (s: ImportSourceKey) => void }> = {}) {
   const props = {
@@ -23,7 +27,7 @@ describe('ImportSourceModal', () => {
 
   it('lists every import source', () => {
     setup()
-    for (const label of ['Zigbee2MQTT', 'Z-Wave JS', 'Proxmox VE', 'UniFi']) {
+    for (const label of ['Zigbee2MQTT', 'Z-Wave JS', 'Proxmox VE', 'Unraid', 'UniFi', 'Omada', 'Tailscale']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
   })
@@ -32,13 +36,15 @@ describe('ImportSourceModal', () => {
     setup()
     // The tile promises a rough wall-clock and the record kinds — that is what
     // makes the picker a choice rather than four unlabelled doors.
-    expect(screen.getByText('~10 s')).toBeInTheDocument()
+    // Proxmox and Omada both take about ten seconds.
+    expect(screen.getAllByText('~10 s')).toHaveLength(2)
     // A mesh walk is not a fixed cost, so the tile says what the range tracks.
     expect(screen.getAllByText('30 s – a few min')).toHaveLength(2)
     expect(screen.getAllByText('· with the mesh size')).toHaveLength(2)
     expect(screen.getByText('Mesh links')).toBeInTheDocument()
     expect(screen.getByText('LXC')).toBeInTheDocument()
-    expect(screen.getByText('APs')).toBeInTheDocument()
+    // Both controller imports bring in the same kinds of gear.
+    expect(screen.getAllByText('APs')).toHaveLength(2)
   })
 
   it.each([
@@ -46,10 +52,23 @@ describe('ImportSourceModal', () => {
     ['Z-Wave JS', 'zwave'],
     ['Proxmox VE', 'proxmox'],
     ['UniFi', 'unifi'],
+    ['Omada', 'omada'],
+    ['Tailscale', 'tailscale'],
   ])('reports %s as the picked source', (label, key) => {
     const { onPick } = setup()
     fireEvent.click(screen.getByLabelText(`Import from ${label}`))
     expect(onPick).toHaveBeenCalledExactlyOnceWith(key)
+  })
+
+  it('returns stable keys from the Chinese Omada and Tailscale entries', () => {
+    useLocaleStore.getState().setLocale('zh-CN')
+    const { onPick } = setup()
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Omada 导入' }))
+    fireEvent.click(screen.getByRole('button', { name: '从 Tailscale 导入' }))
+
+    expect(onPick).toHaveBeenNthCalledWith(1, 'omada')
+    expect(onPick).toHaveBeenNthCalledWith(2, 'tailscale')
   })
 
   it('carries the walkthrough anchor on the Zigbee tile', () => {

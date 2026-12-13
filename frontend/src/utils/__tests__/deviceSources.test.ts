@@ -35,9 +35,26 @@ describe('sourceBuckets', () => {
     expect([...sourceBuckets(device({ discovery_sources: ['unifi-client'] }))]).toEqual(['unifi'])
   })
 
+  it('buckets Omada infrastructure and clients together', () => {
+    expect([...sourceBuckets(device({ discovery_sources: ['omada'] }))]).toEqual(['omada'])
+    expect([...sourceBuckets(device({ discovery_sources: ['omada-client'] }))]).toEqual(['omada'])
+    expect(orderedSources(device({ discovery_sources: ['omada-client', 'arp'] }))).toEqual(['ip', 'omada'])
+  })
+
   it('keeps both sources for a host seen by an IP scan and by UniFi', () => {
     const buckets = sourceBuckets(device({ discovery_sources: ['arp', 'unifi-client'] }))
     expect([...buckets].sort()).toEqual(['ip', 'unifi'])
+  })
+
+  it('files a Tailscale device under its own bucket, next to the IP scan', () => {
+    // Recognised explicitly: the fallback branch would hide it behind the IP filter.
+    expect([...sourceBuckets(device({ discovery_sources: ['tailscale'] }))]).toEqual(['tailscale'])
+    // A host merged by hand with its LAN scan and its Proxmox guest shows all three.
+    expect(orderedSources(device({ discovery_sources: ['tailscale', 'arp', 'proxmox'] }))).toEqual([
+      'ip',
+      'proxmox',
+      'tailscale',
+    ])
   })
 
   it('maps arp and mdns to the single ip bucket', () => {

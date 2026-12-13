@@ -10,7 +10,6 @@ never persisted by the app and never returned by any endpoint.
 """
 
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -19,9 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.core.config import settings
-from app.core.scheduler import reschedule_unraid_sync, set_unraid_sync_enabled
-from app.db.database import AsyncSessionLocal, get_db
+from app.core.config import normalize_host, settings
+from app.db.database import get_db
 from app.db.models import InventoryDevice, InventoryDeviceLink, Node, ScanRun
 from app.schemas.scan import ScanRunResponse
 from app.schemas.unraid import (
@@ -34,7 +32,9 @@ from app.schemas.unraid import (
     UnraidSyncConfig,
     UnraidTestConnectionResponse,
 )
+from app.services.credentials import CredentialErrors, resolve_credential
 from app.services.discovery_sources import add_source
+from app.services.import_runs import Importer, Job, JobOutcome
 from app.services.inventory_sync import attach_device_ids, merge_services
 from app.services.node_dedupe import dedupe_nodes_by_device
 from app.services.unraid_service import (
@@ -47,46 +47,50 @@ from app.services.unraid_service import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+IMPORTER = Importer(
+    kind="unraid",
+    label="Unraid",
+    ready=lambda: bool(settings.unraid_host and settings.unraid_api_key),
+    missing="no Unraid host/API key configured",
+)
+
 _UNRAID_SOURCE = "unraid"
 _UNRAID_IEEE_PREFIX = "unraid-"
 # Synthetic ieee prefixes an Unraid import may take over on a row it matched by
-# MAC: its own (a renamed container) and UniFi's, which re-finds rows by MAC.
-_ADOPTABLE_PREFIXES = (_UNRAID_IEEE_PREFIX, "unifi-")
+# MAC: its own (a renamed container) and the controller imports' (UniFi,
+# Omada), which re-find rows by MAC.
+_ADOPTABLE_PREFIXES = (_UNRAID_IEEE_PREFIX, "unifi-", "omada-")
+
+
+_CREDENTIAL_ERRORS = CredentialErrors(
+    other_target="Custom Unraid hosts require an explicit API key",
+    missing="No Unraid API key provided and none configured on the server.",
+    weaker_tls="The server-configured Unraid API key requires TLS verification",
+)
 
 
 def _resolve_api_key(payload: UnraidConnectionRequest) -> str:
     """The key from the request, else the env key for the configured endpoint only."""
-    if payload.api_key:
-        return payload.api_key
-
-    configured_host = settings.unraid_host.strip().rstrip(".").lower()
-    request_host = payload.host.strip().rstrip(".").lower()
-    if (
-        not configured_host
-        or request_host != configured_host
-        or payload.effective_port != settings.unraid_effective_port
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Custom Unraid hosts require an explicit API key",
-        )
+    configured_host = normalize_host(settings.unraid_host)
+    credential = resolve_credential(
+        payload.api_key,
+        env_secret=settings.unraid_api_key,
+        env_configured=bool(configured_host and settings.unraid_api_key),
+        for_env_target=bool(configured_host)
+        and (normalize_host(payload.host), payload.effective_port)
+        == (configured_host, settings.unraid_effective_port),
+        verify_tls=payload.verify_tls,
+        env_verify_tls=settings.unraid_verify_tls,
+        weaker_tls="refuse",
+        errors=_CREDENTIAL_ERRORS,
+    )
     # Never send the env key in clear text to a server configured for HTTPS.
-    if settings.unraid_use_https and not payload.use_https:
+    if credential.from_env and settings.unraid_use_https and not payload.use_https:
         raise HTTPException(
             status_code=400,
             detail="The server-configured Unraid API key requires HTTPS",
         )
-    if settings.unraid_verify_tls and not payload.verify_tls:
-        raise HTTPException(
-            status_code=400,
-            detail="The server-configured Unraid API key requires TLS verification",
-        )
-    if not settings.unraid_api_key:
-        raise HTTPException(
-            status_code=400,
-            detail="No Unraid API key provided and none configured on the server.",
-        )
-    return settings.unraid_api_key
+    return credential.secret
 
 
 def _keep(nodes_raw: list[dict[str, Any]], include_offline: bool) -> list[dict[str, Any]]:
@@ -183,25 +187,13 @@ async def import_unraid_to_pending(
 ) -> ScanRun:
     """Queue an Unraid inventory import as a background scan run (kind=unraid)."""
     api_key = _resolve_api_key(payload)
-    run = ScanRun(
-        status="running",
-        kind="unraid",
-        ranges=[f"{payload.host}:{payload.effective_port}"],
+    return await IMPORTER.queue(
+        db, background_tasks, f"{payload.host}:{payload.effective_port}",
+        _import_job(
+            payload.host, payload.effective_port, api_key,
+            payload.verify_tls, payload.use_https, payload.include_offline,
+        ),
     )
-    db.add(run)
-    await db.commit()
-    await db.refresh(run)
-    background_tasks.add_task(
-        _background_unraid_import,
-        run.id,
-        payload.host,
-        payload.effective_port,
-        api_key,
-        payload.verify_tls,
-        payload.use_https,
-        payload.include_offline,
-    )
-    return run
 
 
 @router.post("/sync-now", response_model=ScanRunResponse)
@@ -211,22 +203,16 @@ async def sync_unraid_now(
     _: str = Depends(get_current_user),
 ) -> ScanRun:
     """Trigger an immediate Unraid sync using the server env config."""
-    if not (settings.unraid_host and settings.unraid_api_key):
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot sync: no Unraid host/API key configured on the server.",
-        )
-    run = ScanRun(
-        status="running",
-        kind="unraid",
-        ranges=[f"{settings.unraid_host}:{settings.unraid_effective_port}"],
-    )
-    db.add(run)
-    await db.commit()
-    await db.refresh(run)
-    background_tasks.add_task(
-        _background_unraid_import,
-        run.id,
+    IMPORTER.require_env()
+    return await IMPORTER.queue(db, background_tasks, _env_target(), _import_job(*_env_args()))
+
+
+def _env_target() -> str:
+    return f"{settings.unraid_host}:{settings.unraid_effective_port}"
+
+
+def _env_args() -> tuple[str, int, str, bool, bool, bool]:
+    return (
         settings.unraid_host,
         settings.unraid_effective_port,
         settings.unraid_api_key,
@@ -234,49 +220,31 @@ async def sync_unraid_now(
         settings.unraid_use_https,
         settings.unraid_sync_include_offline,
     )
-    return run
 
 
-async def _background_unraid_import(
-    run_id: str,
-    host: str,
-    port: int,
-    api_key: str,
-    verify_tls: bool,
-    use_https: bool,
-    include_offline: bool,
-) -> None:
-    async with AsyncSessionLocal() as db:
-        try:
-            nodes_raw, edges_raw, notice = await fetch_unraid_inventory(
-                host=host,
-                port=port,
-                api_key=api_key,
-                verify_tls=verify_tls,
-                use_https=use_https,
-            )
-            stored = _keep(nodes_raw, include_offline)
-            result = await _persist_pending_import(db, stored, _edges_between(edges_raw, stored))
-            run = await db.get(ScanRun, run_id)
-            if run:
-                run.status = "done"
-                run.devices_found = result.device_count
-                run.finished_at = datetime.now(timezone.utc)
-                # Non-fatal, like the Proxmox guest-visibility advisory: the run
-                # is done, the UI shows it as a warning.
-                run.error = notice
-                await db.commit()
-            from app.api.routes.status import broadcast_scan_update
-            await broadcast_scan_update(run_id=run_id, devices_found=result.device_count)
-        except Exception as exc:
-            logger.exception("Unraid import %s failed", run_id)
-            await db.rollback()
-            run = await db.get(ScanRun, run_id)
-            if run:
-                run.status = "error"
-                run.error = str(exc)[:500]
-                run.finished_at = datetime.now(timezone.utc)
-                await db.commit()
+async def auto_sync() -> None:
+    """The scheduled sync, from the env config."""
+    if IMPORTER.auto_sync_ready():
+        await IMPORTER.sync_from_env(_env_target(), _import_job(*_env_args()))
+
+
+def _import_job(
+    host: str, port: int, api_key: str, verify_tls: bool, use_https: bool, include_offline: bool
+) -> Job:
+    async def job(db: AsyncSession) -> JobOutcome:
+        nodes_raw, edges_raw, notice = await fetch_unraid_inventory(
+            host=host,
+            port=port,
+            api_key=api_key,
+            verify_tls=verify_tls,
+            use_https=use_https,
+        )
+        stored = _keep(nodes_raw, include_offline)
+        result = await _persist_pending_import(db, stored, _edges_between(edges_raw, stored))
+        # Non-fatal, like the Proxmox guest-visibility advisory: the run is
+        # done, the UI shows it as a warning.
+        return JobOutcome(result.device_count, notice)
+    return job
 
 
 async def _persist_pending_import(
@@ -458,22 +426,10 @@ async def save_unraid_config(
     Connection settings (host, port, API key, use_https, verify_tls) are env-only and are
     never accepted or persisted here.
     """
-    if payload.sync_enabled and not (settings.unraid_host and settings.unraid_api_key):
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot enable auto-sync: no Unraid host/API key configured in the server env.",
-        )
-    try:
-        settings.unraid_sync_enabled = payload.sync_enabled
-        settings.unraid_sync_interval = payload.sync_interval
-        settings.unraid_sync_include_offline = payload.include_offline
-        settings.save_overrides()
-        set_unraid_sync_enabled(payload.sync_enabled)
-        if payload.sync_enabled:
-            reschedule_unraid_sync(payload.sync_interval)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    IMPORTER.save_sync(
+        enabled=payload.sync_enabled,
+        interval=payload.sync_interval,
+        unraid_sync_include_offline=payload.include_offline,
+    )
 
     return await get_unraid_config()

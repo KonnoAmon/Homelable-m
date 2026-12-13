@@ -1,13 +1,18 @@
 import { useState } from 'react'
-import { Server, Container, Box, HardDrive, CheckCircle2, XCircle, Loader2, Plus } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
+import { Server, Container, Box, HardDrive } from 'lucide-react'
+import { ImportModalShell } from '@/components/import/ImportModalShell'
+import { AddToCanvasButton, DevicePickList, type DeviceGroup } from '@/components/import/DevicePickList'
+import { ImportDestination, type ImportDestinationMode } from '@/components/import/ImportDestination'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { unraidApi, type UnraidConnection } from '@/api/client'
+import { useConnectionTest } from '@/hooks/useConnectionTest'
+import { useDevicePick } from '@/hooks/useDevicePick'
+import { IMPORTER } from '@/utils/importers'
+import { apiErrorDetail } from '@/utils/apiError'
+import { useLocale } from '@/lib/locale'
+import { getUnraidImportMessages, unraidImportMessages } from '@/i18n/unraidImport'
 import { toast } from 'sonner'
-import { getLocale, useLocale } from '@/lib/locale'
-import { integrationsMessages } from '@/i18n/integrations'
 import type { UnraidNode, UnraidEdge, UnraidNodeType } from './types'
 
 interface UnraidImportModalProps {
@@ -17,9 +22,7 @@ interface UnraidImportModalProps {
   onInventoryImported?: () => void
 }
 
-type ImportMode = 'pending' | 'canvas'
-
-const ACCENT = '#e22828'
+const ACCENT = IMPORTER.unraid.accent
 
 interface ConnectionForm {
   host: string
@@ -40,29 +43,27 @@ const DEFAULT_FORM: ConnectionForm = {
   verify_tls: false,
 }
 
-const DEVICE_TYPE_ICON: Record<UnraidNodeType, typeof Server> = {
-  docker_host: Server,
-  docker_container: Container,
-  vm: Box,
-}
-
-const DEVICE_TYPE_COLOR: Record<UnraidNodeType, string> = {
-  docker_host: ACCENT,
-  docker_container: '#00d4ff',
-  vm: '#a855f7',
-}
-
 export function UnraidImportModal({ open, onClose, onAddToCanvas, onInventoryImported }: UnraidImportModalProps) {
-  const locale = useLocale()
-  const t = integrationsMessages[locale].unraid
+  const t = unraidImportMessages[useLocale()]
+  // Display order. VMs go before the containers: a server runs a handful of VMs
+  // and dozens of containers, and listed last they sat below the fold where
+  // nobody scrolled to them.
+  const groups: readonly DeviceGroup<UnraidNodeType>[] = [
+    { type: 'docker_host', label: t.deviceTypes.docker_host, icon: Server, color: ACCENT },
+    {
+      type: 'vm',
+      label: t.deviceTypes.vm,
+      icon: Box,
+      color: '#a855f7',
+      note: t.vmNoAddressNote,
+    },
+    { type: 'docker_container', label: t.deviceTypes.docker_container, icon: Container, color: '#00d4ff' },
+  ]
   const [form, setForm] = useState<ConnectionForm>(DEFAULT_FORM)
-  const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
-  const [connectionMsg, setConnectionMsg] = useState('')
+  const connection = useConnectionTest(t.requestFailed)
   const [loading, setLoading] = useState(false)
-  const [devices, setDevices] = useState<UnraidNode[]>([])
-  const [edges, setEdges] = useState<UnraidEdge[]>([])
-  const [checked, setChecked] = useState<Set<string>>(new Set())
-  const [importMode, setImportMode] = useState<ImportMode>('pending')
+  const pick = useDevicePick<UnraidNode, UnraidEdge>()
+  const [importMode, setImportMode] = useState<ImportDestinationMode>('pending')
   // Same meaning in both modes: stopped devices are imported and listed, or neither.
   const [includeOffline, setIncludeOffline] = useState(true)
 
@@ -78,28 +79,14 @@ export function UnraidImportModal({ open, onClose, onAddToCanvas, onInventoryImp
     include_offline: includeOffline,
   })
 
-  const extractError = (err: unknown): string | undefined => {
-    if (err && typeof err === 'object' && 'response' in err) {
-      return (err as { response?: { data?: { detail?: string } } }).response?.data?.detail
-    }
-    return undefined
-  }
-
   const handleTestConnection = async () => {
-    if (!form.host.trim()) { toast.error(t.hostRequired); return }
-    setConnectionStatus('testing')
-    try {
-      const res = await unraidApi.testConnection(buildPayload())
-      setConnectionStatus(res.data.connected ? 'ok' : 'fail')
-      setConnectionMsg(res.data.message)
-    } catch (err) {
-      setConnectionStatus('fail')
-      setConnectionMsg(extractError(err) ?? t.requestFailed)
-    }
+    if (!form.host.trim()) { toast.error(getUnraidImportMessages().hostRequired); return }
+    await connection.run(async () => (await unraidApi.testConnection(buildPayload())).data)
   }
 
   const handleFetchDevices = async () => {
-    if (!form.host.trim()) { toast.error(t.hostRequired); return }
+    const messages = getUnraidImportMessages()
+    if (!form.host.trim()) { toast.error(messages.hostRequired); return }
     setLoading(true)
     try {
       if (importMode === 'pending') {
@@ -108,312 +95,158 @@ export function UnraidImportModal({ open, onClose, onAddToCanvas, onInventoryImp
         handleClose()
       } else {
         const res = await unraidApi.importNetwork(buildPayload())
-        setDevices(res.data.nodes)
-        setEdges(res.data.edges)
-        setChecked(new Set(res.data.nodes.map((n) => n.id)))
-        const containerCount = res.data.nodes.filter(
-          (d) => d.type === 'docker_container',
-        ).length
-        const vmCount = res.data.nodes.filter((d) => d.type === 'vm').length
-        const current = integrationsMessages[getLocale()].unraid
+        pick.load(res.data.nodes, res.data.edges)
         if (res.data.nodes.every((n) => n.type === 'docker_host')) {
-          toast.info(current.noGuests)
+          toast.info(messages.noGuests)
         } else {
-          toast.success(current.foundDevices(containerCount, vmCount))
+          const containers = res.data.nodes.filter((d) => d.type === 'docker_container').length
+          const vms = res.data.nodes.filter((d) => d.type === 'vm').length
+          toast.success(messages.foundDevices(containers, vms))
         }
         if (res.data.notice) toast.warning(res.data.notice)
       }
     } catch (err: unknown) {
-      toast.error(extractError(err) ?? integrationsMessages[getLocale()].unraid.fetchFailed)
+      toast.error(apiErrorDetail(err, messages.fetchFailed))
     } finally {
       setLoading(false)
     }
   }
 
-  const toggleCheck = (id: string) =>
-    setChecked((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id); else next.add(id)
-      return next
-    })
-
-  const toggleAll = () => {
-    setChecked(checked.size === devices.length ? new Set() : new Set(devices.map((d) => d.id)))
-  }
-
   const handleAddToCanvas = () => {
-    const selectedDevices = devices.filter((d) => checked.has(d.id))
-    const selectedIds = new Set(selectedDevices.map((d) => d.id))
-    const selectedEdges = edges.filter((e) => selectedIds.has(e.source) && selectedIds.has(e.target))
+    const { nodes: selectedDevices, edges: selectedEdges } = pick.selection()
     onAddToCanvas(selectedDevices, selectedEdges)
-    toast.success(
-      integrationsMessages[getLocale()].unraid.addedDevices(selectedDevices.length),
-    )
+    toast.success(getUnraidImportMessages().addedDevices(selectedDevices.length))
     handleClose()
   }
 
   const handleClose = () => {
-    setDevices([])
-    setEdges([])
-    setChecked(new Set())
-    setConnectionStatus('idle')
-    setConnectionMsg('')
+    pick.clear()
+    connection.reset()
     setImportMode('pending')
     setIncludeOffline(true)
     onClose()
   }
 
-  // Key order is display order. VMs go before the containers: a server runs a
-  // handful of VMs and dozens of containers, and listed last they sat below
-  // the fold where nobody scrolled to them.
-  const groupedDevices: Record<UnraidNodeType, UnraidNode[]> = {
-    docker_host: devices.filter((d) => d.type === 'docker_host'),
-    vm: devices.filter((d) => d.type === 'vm'),
-    docker_container: devices.filter((d) => d.type === 'docker_container'),
-  }
-
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
-      <DialogContent className="bg-popover border-border max-w-2xl max-h-[85vh] flex flex-col">
-        <DialogHeader>
-          <DialogTitle className="text-foreground flex items-center gap-2">
-            <HardDrive size={16} style={{ color: ACCENT }} />
-            {t.title}
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="flex-1 overflow-y-auto space-y-4 py-2 min-h-0">
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{t.hostLabel}</Label>
-                <Input
-                  value={form.host}
-                  onChange={(e) => updateField('host', e.target.value)}
-                  placeholder={t.hostPlaceholder}
-                  className="font-mono text-sm bg-background border-border"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">{t.portLabel}</Label>
-                <Input
-                  value={form.port}
-                  onChange={(e) => updateField('port', e.target.value)}
-                  placeholder={form.use_https ? '443' : '80'}
-                  type="number"
-                  className="font-mono text-sm bg-background border-border"
-                />
-              </div>
-              <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">{t.apiKeyLabel}</Label>
-                <Input
-                  value={form.api_key}
-                  onChange={(e) => updateField('api_key', e.target.value)}
-                  type="password"
-                  autoComplete="new-password"
-                  className="text-sm bg-background border-border"
-                />
-              </div>
-              <div className="col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.use_https}
-                    onChange={(e) => setForm((f) => ({ ...f, use_https: e.target.checked }))}
-                    className="w-3 h-3 cursor-pointer"
-                    style={{ accentColor: ACCENT }}
-                  />
-                  {t.useHttps}
-                </label>
-                {form.use_https && (
-                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.verify_tls}
-                      onChange={(e) => setForm((f) => ({ ...f, verify_tls: e.target.checked }))}
-                      className="w-3 h-3 cursor-pointer"
-                      style={{ accentColor: ACCENT }}
-                    />
-                    {t.verifyTls}
-                  </label>
-                )}
-              </div>
-              {!form.use_https && (
-                <p className="col-span-2 text-[11px] text-warning">
-                  {t.httpWarning}
-                </p>
+    <ImportModalShell
+      importer="unraid"
+      open={open}
+      onClose={handleClose}
+      connection={connection}
+      onTest={handleTestConnection}
+      action={{ label: importMode === 'pending' ? t.importToInventory : t.fetchDevices, icon: HardDrive, onClick: handleFetchDevices }}
+      busy={loading}
+      title={t.title}
+      options={
+        <>
+          <ImportDestination name="unraid-import-mode" value={importMode} onChange={setImportMode} accent={ACCENT} />
+          <label className="flex items-center gap-2 rounded-md border border-border bg-background/60 px-3 py-2.5 text-xs cursor-pointer text-foreground">
+            <input
+              type="checkbox"
+              checked={includeOffline}
+              onChange={(e) => setIncludeOffline(e.target.checked)}
+              className="w-3 h-3 cursor-pointer"
+              style={{ accentColor: ACCENT }}
+            />
+            {t.includeOffline}
+          </label>
+        </>
+      }
+      hint={t.apiKeyNote}
+      results={
+        <DevicePickList
+          devices={pick.devices}
+          checked={pick.checked}
+          onToggle={pick.toggle}
+          onToggleAll={pick.toggleAll}
+          groups={groups}
+          groupOf={(d) => d.type}
+          accent={ACCENT}
+          renderRow={(device) => (
+            <>
+              <div className="text-foreground font-medium truncate">{device.label}</div>
+              {device.ip && (
+                <div className="font-mono text-[10px] text-muted-foreground truncate">{device.ip}</div>
               )}
-            </div>
-
-            {connectionStatus !== 'idle' && (
-              <div className={`flex items-center gap-1.5 text-xs px-2 py-1.5 rounded-md border ${
-                connectionStatus === 'ok'
-                  ? 'bg-success/10 border-success/30 text-success'
-                  : connectionStatus === 'fail'
-                  ? 'bg-destructive/10 border-destructive/30 text-destructive'
-                  : 'bg-warning/10 border-warning/30 text-warning'
-              }`}>
-                {connectionStatus === 'testing' && <Loader2 size={12} className="animate-spin" />}
-                {connectionStatus === 'ok' && <CheckCircle2 size={12} />}
-                {connectionStatus === 'fail' && <XCircle size={12} />}
-                <span>{connectionStatus === 'testing' ? t.testing : connectionMsg}</span>
+              <div className="text-[10px] text-muted-foreground truncate">
+                {[device.model, device.status].filter(Boolean).join(' - ')}
               </div>
-            )}
-
-            <div className="space-y-2 rounded-md border border-border bg-background/60 px-3 py-2.5">
-              <span className="block text-xs text-muted-foreground">{t.sendDevicesTo}</span>
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-                <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
-                  <input
-                    type="radio"
-                    name="unraid-import-mode"
-                    checked={importMode === 'pending'}
-                    onChange={() => setImportMode('pending')}
-                    className="cursor-pointer"
-                    style={{ accentColor: ACCENT }}
-                  />
-                  {t.inventoryOnly}
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
-                  <input
-                    type="radio"
-                    name="unraid-import-mode"
-                    checked={importMode === 'canvas'}
-                    onChange={() => setImportMode('canvas')}
-                    className="cursor-pointer"
-                    style={{ accentColor: ACCENT }}
-                  />
-                  {t.inventoryAndCanvas}
-                </label>
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 rounded-md border border-border bg-background/60 px-3 py-2.5 text-xs cursor-pointer text-foreground">
+            </>
+          )}
+        />
+      }
+      footer={pick.devices.length > 0 && (
+        <AddToCanvasButton
+          count={pick.checked.size}
+          onClick={handleAddToCanvas}
+          accent={ACCENT}
+          onAccent={IMPORTER.unraid.onAccent}
+        />
+      )}
+    >
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+        <div className="space-y-1">
+          <Label htmlFor="unraid-host" className="text-xs text-muted-foreground">{t.hostLabel}</Label>
+          <Input
+            id="unraid-host"
+            value={form.host}
+            onChange={(e) => updateField('host', e.target.value)}
+            placeholder={t.hostPlaceholder}
+            className="font-mono text-sm bg-background border-border"
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="unraid-port" className="text-xs text-muted-foreground">{t.portLabel}</Label>
+          <Input
+            id="unraid-port"
+            value={form.port}
+            onChange={(e) => updateField('port', e.target.value)}
+            placeholder={form.use_https ? '443' : '80'}
+            type="number"
+            className="font-mono text-sm bg-background border-border"
+          />
+        </div>
+        <div className="col-span-2 space-y-1">
+          <Label htmlFor="unraid-api-key" className="text-xs text-muted-foreground">{t.apiKeyLabel}</Label>
+          <Input
+            id="unraid-api-key"
+            value={form.api_key}
+            onChange={(e) => updateField('api_key', e.target.value)}
+            type="password"
+            autoComplete="new-password"
+            className="text-sm bg-background border-border"
+          />
+        </div>
+        <div className="col-span-2 flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.use_https}
+              onChange={(e) => setForm((f) => ({ ...f, use_https: e.target.checked }))}
+              className="w-3 h-3 cursor-pointer"
+              style={{ accentColor: ACCENT }}
+            />
+            {t.useHttps}
+          </label>
+          {form.use_https && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
               <input
                 type="checkbox"
-                checked={includeOffline}
-                onChange={(e) => setIncludeOffline(e.target.checked)}
+                checked={form.verify_tls}
+                onChange={(e) => setForm((f) => ({ ...f, verify_tls: e.target.checked }))}
                 className="w-3 h-3 cursor-pointer"
                 style={{ accentColor: ACCENT }}
               />
-              {t.includeOffline}
+              {t.verifyTls}
             </label>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                className="gap-1.5 text-muted-foreground hover:text-foreground border border-border hover:bg-secondary"
-                onClick={handleTestConnection}
-                disabled={connectionStatus === 'testing' || loading}
-              >
-                {connectionStatus === 'testing'
-                  ? <Loader2 size={13} className="animate-spin" />
-                  : <CheckCircle2 size={13} />}
-                {t.testConnection}
-              </Button>
-              <Button
-                size="sm"
-                style={{ background: ACCENT, color: '#0d1117' }}
-                className="gap-1.5"
-                onClick={handleFetchDevices}
-                disabled={loading || connectionStatus === 'testing'}
-              >
-                {loading ? <Loader2 size={13} className="animate-spin" /> : <HardDrive size={13} />}
-                {importMode === 'pending' ? t.importToInventory : t.fetchDevices}
-              </Button>
-            </div>
-            <p className="text-[11px] text-muted-foreground italic">
-              {t.apiKeyNote}
-            </p>
-          </div>
-
-          {devices.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={checked.size === devices.length}
-                  ref={(el) => { if (el) el.indeterminate = checked.size > 0 && checked.size < devices.length }}
-                  onChange={toggleAll}
-                  className="w-3 h-3 cursor-pointer"
-                  style={{ accentColor: ACCENT }}
-                  title={t.selectAll}
-                />
-                <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                  {t.devicesSelected(checked.size, devices.length)}
-                </span>
-              </div>
-
-              {(Object.entries(groupedDevices) as [UnraidNodeType, UnraidNode[]][])
-                .filter(([, group]) => group.length > 0)
-                .map(([type, group]) => {
-                  const Icon = DEVICE_TYPE_ICON[type]
-                  const color = DEVICE_TYPE_COLOR[type]
-                  return (
-                    <div key={type}>
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <Icon size={11} style={{ color }} />
-                        <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color }}>
-                          {t.deviceTypes[type]} ({group.length})
-                        </span>
-                      </div>
-                      {type === 'vm' && (
-                        <p className="text-[11px] text-muted-foreground mb-1">
-                          {t.vmNoAddressNote}
-                        </p>
-                      )}
-                      {group.map((device) => (
-                        <div
-                          key={device.id}
-                          className={`flex items-start gap-2 p-2 mb-1 rounded-md text-xs cursor-pointer transition-colors border ${
-                            checked.has(device.id)
-                              ? 'bg-secondary border-[#e22828]/40'
-                              : 'bg-secondary border-transparent hover:bg-border'
-                          }`}
-                          onClick={() => toggleCheck(device.id)}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked.has(device.id)}
-                            onChange={() => toggleCheck(device.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-3 h-3 mt-0.5 cursor-pointer shrink-0"
-                            style={{ accentColor: ACCENT }}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="text-foreground font-medium truncate">{device.label}</div>
-                            {device.ip && (
-                              <div className="font-mono text-[10px] text-muted-foreground truncate">{device.ip}</div>
-                            )}
-                            <div className="text-[10px] text-muted-foreground truncate">
-                              {[device.model, device.status].filter(Boolean).join(' - ')}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )
-                })}
-            </div>
           )}
         </div>
-
-        <DialogFooter className="gap-2 shrink-0 pt-2 border-t border-border">
-          <Button variant="ghost" onClick={handleClose}>{integrationsMessages[locale].cancel}</Button>
-          {devices.length > 0 && (
-            <Button
-              onClick={handleAddToCanvas}
-              disabled={checked.size === 0}
-              style={{ background: ACCENT, color: '#0d1117' }}
-              className="gap-1.5"
-            >
-              <Plus size={13} />
-              {t.addToCanvas(checked.size)}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        {!form.use_https && (
+          <p className="col-span-2 text-[11px] text-warning">
+            {t.httpWarning}
+          </p>
+        )}
+      </div>
+    </ImportModalShell>
   )
 }
