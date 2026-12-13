@@ -27,7 +27,7 @@ export interface TourStep {
 export const STEPS: TourStep[] = [
   {
     id: 'welcome',
-    title: 'Welcome to Homelable',
+    title: 'Welcome to Homelable-m',
     body: 'Take a quick tour of the main features : scanning your network, managing devices, and building your canvas. You can skip anytime and restart later from Settings.',
     placement: 'center',
     mode: 'all',
@@ -149,7 +149,7 @@ export const STEPS: TourStep[] = [
     body: "That's the tour! Build your map, save it, and share a read-only view. In full mode you also get network scanning, a device inventory, and Zigbee / Z-Wave / Proxmox / UniFi import. Have a question or an idea?",
     placement: 'center',
     mode: 'all',
-    link: { label: 'Ask on GitHub', href: 'https://github.com/Pouzor/homelable/issues' },
+    link: { label: 'Open on GitHub', href: 'https://github.com/KonnoAmon/Homelable-m' },
   },
 ]
 

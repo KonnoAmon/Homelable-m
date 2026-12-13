@@ -1,0 +1,61 @@
+# Homelable-m 源码构建部署：仅前端与后端，不含 MCP。
+#
+# 后端配置放在根目录 .env.homelable-m，由 scripts/setup-homelable-m.py 生成。
+# Compose 项目名固定为 homelable-m，数据卷为 homelable-m_backend_data。
+name: homelable-m
+
+services:
+  backend:
+    image: homelable-m-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      # raw 保留 AUTH_PASSWORD_HASH 中的 $ 字面量；该值不要加引号。
+      - path: .env.homelable-m
+        format: raw
+    environment:
+      # 固定到数据卷内，避免使用镜像工作目录下的临时数据库。
+      SQLITE_PATH: /app/data/homelab.db
+      # 默认关闭主动状态探测；确需开启时在启动命令前设置同名变量。
+      STATUS_CHECKER_ENABLED: "${STATUS_CHECKER_ENABLED:-false}"
+    volumes:
+      - backend_data:/app/data
+    networks:
+      - homelable_m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    # 不发布后端端口，不添加 cap_add，不挂载 Docker socket。
+
+  frontend:
+    image: homelable-m-frontend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      # 默认只监听本机回环地址；HM_PORT 只改变宿主机端口。
+      - "127.0.0.1:${HM_PORT:-3018}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - homelable_m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  backend_data:
+
+networks:
+  homelable_m:
+    driver: bridge

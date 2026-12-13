@@ -241,6 +241,51 @@ export function parseYamlToCanvas(
     yamlNodes.push(yn)
   }
 
+  // Resolve nesting before writing it. A file can name its parents in any order
+  // and even let two nodes name each other; React Flow needs an acyclic tree, so
+  // drop the edge that would close a loop instead of handing it a cycle.
+  const resolvedParent = new Map<string, string>()
+  const labelById = new Map(newNodes.map((node) => [node.id, node.data.label]))
+  for (let i = 0; i < newNodes.length; i++) {
+    const node = newNodes[i]
+    const yn = yamlNodes[i]
+    if (!yn.parent) continue
+    const parentId = labelToId.get(yn.parent.label)
+    if (!parentId) {
+      console.warn(`[importYaml] parent label not found: "${yn.parent.label}" — skipping relationship`)
+      continue
+    }
+    if (parentId === node.id) {
+      // Parents resolve by label, so a node naming itself — or naming a
+      // duplicate label that maps back to it — would nest it inside itself
+      // and freeze it on the canvas (#370).
+      console.warn(`[importYaml] node "${yn.parent.label}" is its own parent — skipping relationship`)
+      continue
+    }
+    resolvedParent.set(node.id, parentId)
+  }
+
+  const wouldCycle = (childId: string, parentId: string): boolean => {
+    const seen = new Set<string>()
+    let current: string | undefined = parentId
+    while (current) {
+      if (current === childId) return true
+      // Another loop further up would also trap the import; break this edge.
+      if (seen.has(current)) return true
+      seen.add(current)
+      current = resolvedParent.get(current)
+    }
+    return false
+  }
+
+  for (const [childId, parentId] of [...resolvedParent]) {
+    if (!wouldCycle(childId, parentId)) continue
+    resolvedParent.delete(childId)
+    console.warn(
+      `[importYaml] parent cycle involving "${labelById.get(childId) ?? childId}" — skipping relationship`,
+    )
+  }
+
   // Second pass: apply parent relationships (parentId / parent_id)
   const newEdges: Edge<EdgeData>[] = []
   // Track edge pairs to deduplicate (store as "sourceId|targetId")
@@ -281,15 +326,8 @@ export function parseYamlToCanvas(
     const yn = yamlNodes[i]
 
     if (yn.parent) {
-      const parentId = labelToId.get(yn.parent.label)
-      if (!parentId) {
-        console.warn(`[importYaml] parent label not found: "${yn.parent.label}" — skipping relationship`)
-      } else if (parentId === node.id) {
-        // Parents resolve by label, so a node naming itself — or naming a
-        // duplicate label that maps back to it — would nest it inside itself
-        // and freeze it on the canvas (#370).
-        console.warn(`[importYaml] node "${yn.parent.label}" is its own parent — skipping relationship`)
-      } else {
+      const parentId = resolvedParent.get(node.id)
+      if (parentId) {
         // Set React Flow parentId for nesting
         node.data = { ...node.data, parent_id: parentId }
         node.parentId = parentId

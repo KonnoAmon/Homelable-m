@@ -22,6 +22,10 @@ function makeProps(overrides: Partial<DockerSourcePickerProps> = {}): DockerSour
     status: 'idle',
     containerCount: 0,
     conflictCount: 0,
+    boundSource: '',
+    onUnbind: vi.fn(),
+    rememberChecked: false,
+    onRememberCheckedChange: vi.fn(),
     syncChecked: false,
     onSyncCheckedChange: vi.fn(),
     syncReady: false,
@@ -95,6 +99,10 @@ describe('DockerSourcePicker', () => {
     expect(checkbox).toBeEnabled()
     fireEvent.click(checkbox)
     expect(ready.onSyncCheckedChange).toHaveBeenCalledWith(true)
+    const remember = screen.getByLabelText('记住此宿主机的数据源')
+    expect(remember).toBeEnabled()
+    fireEvent.click(remember)
+    expect(ready.onRememberCheckedChange).toHaveBeenCalledWith(true)
     expect(screen.getByText('已获取 2 个容器，预览如下。')).toBeInTheDocument()
     expect(screen.getByText('只合并新增和变更的容器，保留手工布局与撤销记录。')).toBeInTheDocument()
   })
@@ -115,5 +123,47 @@ describe('DockerSourcePicker', () => {
     rerender(<DockerSourcePicker {...conflict} />)
     expect(screen.getByRole('alert')).toHaveTextContent('有 1 个容器存在冲突')
     expect(screen.getByLabelText('画布打开期间每 60 秒同步一次')).toBeDisabled()
+  })
+
+  it('shows the remembered source and unbinds it explicitly', async () => {
+    listSources.mockResolvedValue(['lab'])
+    const binding = makeProps({
+      source: 'lab',
+      boundSource: 'lab',
+      status: 'ok',
+      syncReady: true,
+    })
+    render(<DockerSourcePicker {...binding} />)
+    await screen.findByRole('combobox', { name: '只读 Docker 数据源' })
+
+    expect(screen.getByText('已绑定来源：')).toBeInTheDocument()
+    expect(screen.getByText('仅解除此宿主机的来源绑定，不会删除容器，也不会影响其他宿主机。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '解除绑定' }))
+    expect(binding.onUnbind).toHaveBeenCalledOnce()
+  })
+
+  it('flags a remembered source that is no longer configured', async () => {
+    listSources.mockResolvedValue(['lab'])
+    const binding = makeProps({ source: 'old', boundSource: 'old' })
+    render(<DockerSourcePicker {...binding} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('不在服务器已配置的来源中')
+    expect(screen.getByRole('option', { name: 'old（未配置）' })).toBeInTheDocument()
+    expect(screen.getByLabelText('记住此宿主机的数据源')).toBeDisabled()
+  })
+
+  it('keeps the binding visible after switching back to offline JSON', async () => {
+    listSources.mockResolvedValue(['lab'])
+    const binding = makeProps({
+      boundSource: 'lab',
+      onSourceChange: vi.fn(),
+    })
+    render(<DockerSourcePicker {...binding} />)
+
+    const select = await screen.findByRole('combobox', { name: '只读 Docker 数据源' })
+    fireEvent.change(select, { target: { value: '' } })
+    expect(binding.onSourceChange).toHaveBeenCalledWith('')
+    expect(screen.getByText('已绑定来源：')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '解除绑定' })).toBeInTheDocument()
   })
 })

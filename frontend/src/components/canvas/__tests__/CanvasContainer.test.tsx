@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { CanvasContainer } from '../CanvasContainer'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useDesignStore } from '@/stores/designStore'
 import { useThemeStore } from '@/stores/themeStore'
 import type { Node, Edge } from '@xyflow/react'
 import type { NodeData, EdgeData, NodeType } from '@/types'
+import type { DeploymentLayer } from '@/utils/deploymentLayers'
 import { writeHoverHighlightSettings } from '@/utils/hoverHighlightSettings'
 
 // Capture props passed to ReactFlow so we can test the callbacks
@@ -17,6 +19,26 @@ const rf = vi.hoisted(() => ({
   intersecting: [] as unknown[],
   viewport: { x: 0, y: 0, zoom: 1 },
   fitView: vi.fn(() => Promise.resolve(true)),
+  setCenter: vi.fn(),
+}))
+
+interface DeploymentNavigatorProps {
+  nodes: Node<NodeData>[]
+  layer: DeploymentLayer
+  onLayerChange: (layer: DeploymentLayer) => void
+  onLocate: (id: string) => void
+}
+
+const nav = vi.hoisted(() => ({
+  props: null as DeploymentNavigatorProps | null,
+}))
+
+// The navigator has its own suite; here we only drive its callbacks.
+vi.mock('../DeploymentNavigator', () => ({
+  DeploymentNavigator: (props: DeploymentNavigatorProps) => {
+    nav.props = props
+    return <div data-testid="deployment-navigator" />
+  },
 }))
 
 vi.mock('@xyflow/react', () => ({
@@ -36,6 +58,7 @@ vi.mock('@xyflow/react', () => ({
     getViewport: () => rf.viewport,
     screenToFlowPosition: vi.fn(),
     getIntersectingNodes: () => rf.intersecting,
+    setCenter: rf.setCenter,
     setNodes: vi.fn(),
     getNodes: () => [],
   }),
@@ -62,10 +85,13 @@ describe('CanvasContainer', () => {
     rf.intersecting = []
     rf.viewport = { x: 0, y: 0, zoom: 1 }
     rf.fitView.mockClear()
+    rf.setCenter.mockClear()
+    nav.props = null
     useCanvasStore.setState({
       nodes: [], edges: [], selectedNodeId: null,
       savedViewport: null, fitViewPending: false,
     })
+    useDesignStore.setState({ activeDesignId: null })
     useThemeStore.setState({ activeTheme: 'default' })
   })
 
@@ -658,6 +684,146 @@ describe('CanvasContainer', () => {
       hover(makeNode('n1'))
       hover({ ...makeNode('zone'), type: 'groupRect', data: { ...makeNode('zone').data, type: 'groupRect' } })
       expect(opacities(rfProps.edges)).toEqual({ e12: undefined, e23: undefined })
+    })
+  })
+
+  // ── Deployment layers and navigation ─────────────────────────────────────
+
+  describe('deployment layers', () => {
+    function typedNode(
+      id: string,
+      type: NodeType,
+      parentId?: string,
+      position: { x: number; y: number } = { x: 0, y: 0 },
+      extra: Partial<NodeData> = {},
+    ): Node<NodeData> {
+      return {
+        id,
+        type,
+        position,
+        ...(parentId ? { parentId } : {}),
+        data: { label: id, type, status: 'unknown', services: [], ...extra },
+      }
+    }
+
+    function deploymentEdge(id: string, source: string, target: string): Edge<EdgeData> {
+      return { id, source, target, type: 'ethernet', data: { type: 'ethernet' } }
+    }
+
+    // zone ─ host ─ vm ─ c1
+    //          └─────── c2        other is outside the deployment tree
+    function deploymentTree() {
+      const zone = typedNode('zone', 'groupRect')
+      const host = typedNode('host', 'docker_host', 'zone', { x: 10, y: 20 })
+      const vm = typedNode('vm', 'vm', 'host', { x: 5, y: 5 })
+      const c1 = typedNode('c1', 'docker_container', 'vm', { x: 1, y: 2 })
+      const c2 = typedNode('c2', 'docker_container', 'host', { x: 2, y: 3 })
+      const other = typedNode('other', 'server')
+      return { nodes: [zone, host, vm, c1, c2, other], zone, host, vm, c1, c2, other }
+    }
+
+    it('mounts the deployment navigator beside the canvas controls', () => {
+      render(<CanvasContainer />)
+      expect(screen.getByTestId('deployment-navigator')).toBeDefined()
+      expect(nav.props?.layer).toBe('all')
+    })
+
+    it('renders only the selected layer, its ancestors and edges with both ends visible', () => {
+      const { nodes } = deploymentTree()
+      const edges = [
+        deploymentEdge('e-host-vm', 'host', 'vm'),
+        deploymentEdge('e-vm-c1', 'vm', 'c1'),
+        deploymentEdge('e-c2-other', 'c2', 'other'),
+      ]
+      useCanvasStore.setState({ nodes, edges })
+      const before = useCanvasStore.getState().nodes.map((n) => ({ id: n.id, position: { ...n.position } }))
+
+      render(<CanvasContainer />)
+      act(() => nav.props!.onLayerChange('container'))
+
+      expect(nav.props!.layer).toBe('container')
+      expect((rfProps.nodes as Node[]).map((n) => n.id).sort()).toEqual(['c1', 'c2', 'host', 'vm', 'zone'])
+      expect((rfProps.edges as Edge[]).map((e) => e.id).sort()).toEqual(['e-host-vm', 'e-vm-c1'])
+      // View-only: the stored nodes keep their identity and coordinates.
+      expect(useCanvasStore.getState().nodes.map((n) => ({ id: n.id, position: { ...n.position } }))).toEqual(before)
+
+      act(() => nav.props!.onLayerChange('all'))
+      expect(nav.props!.layer).toBe('all')
+      expect((rfProps.nodes as Node[]).map((n) => n.id).sort()).toEqual(['c1', 'c2', 'host', 'other', 'vm', 'zone'])
+      expect((rfProps.edges as Edge[]).length).toBe(3)
+    })
+
+    it('clears the layer selection when the active design changes', () => {
+      useCanvasStore.setState({
+        nodes: [typedNode('host', 'docker_host'), typedNode('c1', 'docker_container', 'host')],
+        edges: [deploymentEdge('e1', 'host', 'c1')],
+      })
+      render(<CanvasContainer />)
+      act(() => nav.props!.onLayerChange('container'))
+      expect(nav.props!.layer).toBe('container')
+
+      act(() => useDesignStore.setState({ activeDesignId: 'design-2' }))
+
+      expect(nav.props!.layer).toBe('all')
+      expect((rfProps.nodes as Node[]).map((n) => n.id).sort()).toEqual(['c1', 'host'])
+    })
+
+    it('locates a device by its absolute parent chain, returns to all layers and clears the purpose focus', () => {
+      const zone = typedNode('zone', 'groupRect', undefined, { x: 100, y: 50 })
+      const host = typedNode('host', 'docker_host', 'zone', { x: 10, y: 20 })
+      const vm = typedNode('vm', 'vm', 'host', { x: 5, y: 5 })
+      const app = typedNode('app', 'docker_container', 'vm', { x: 2, y: 3 })
+      const prod = typedNode('prod', 'server', undefined, { x: 0, y: 0 }, {
+        properties: [{ key: 'hm.environment.purpose', value: 'Production', icon: null, visible: false }],
+      })
+      useCanvasStore.setState({ nodes: [zone, host, vm, app, prod] })
+      render(<CanvasContainer />)
+
+      act(() => nav.props!.onLayerChange('container'))
+      const purpose = screen.getByTestId('purpose-filter').querySelector('select')!
+      fireEvent.change(purpose, { target: { value: 'Production' } })
+      expect((purpose as HTMLSelectElement).value).toBe('Production')
+
+      act(() => nav.props!.onLocate('app'))
+
+      expect(nav.props!.layer).toBe('all')
+      expect(useCanvasStore.getState().selectedNodeId).toBe('app')
+      // 100 + 10 + 5 + 2 + width/2, 50 + 20 + 5 + 3 + height/2.
+      expect(rf.setCenter).toHaveBeenCalledWith(217, 118, { zoom: 1.5, duration: 500 })
+      expect((screen.getByTestId('purpose-filter').querySelector('select') as HTMLSelectElement).value).toBe('')
+      expect((rfProps.nodes as Node[]).map((n) => n.id).sort()).toEqual(['app', 'host', 'prod', 'vm', 'zone'])
+    })
+
+    it('keeps a persisted collapse and centres the nearest visible parent instead', () => {
+      const group = typedNode('group', 'group', undefined, { x: 100, y: 50 }, { collapsed: true })
+      const hidden = typedNode('hidden', 'server', 'group', { x: 10, y: 20 })
+      useCanvasStore.setState({ nodes: [group, hidden] })
+      render(<CanvasContainer />)
+
+      act(() => nav.props!.onLocate('hidden'))
+
+      // The clicked device stays selected; the viewport moves to its visible parent.
+      expect(useCanvasStore.getState().selectedNodeId).toBe('hidden')
+      // The group stays at 100/50 with the default 200×80 footprint.
+      expect(rf.setCenter).toHaveBeenCalledWith(200, 90, { zoom: 1.5, duration: 500 })
+      expect(useCanvasStore.getState().nodes.find((n) => n.id === 'group')?.data.collapsed).toBe(true)
+      expect(screen.getByTestId('deployment-locate-notice').textContent).toContain('group')
+    })
+
+    it('keeps positions and the saved viewport across an unmount / remount', () => {
+      useCanvasStore.setState({
+        nodes: [typedNode('host', 'docker_host', undefined, { x: 12, y: 34 })],
+        savedViewport: { x: -5, y: 6, zoom: 0.7 },
+      })
+      const before = useCanvasStore.getState().nodes.map((n) => ({ id: n.id, position: { ...n.position } }))
+
+      const first = render(<CanvasContainer />)
+      act(() => nav.props!.onLayerChange('container'))
+      first.unmount()
+      render(<CanvasContainer />)
+
+      expect(rfProps.defaultViewport).toEqual({ x: -5, y: 6, zoom: 0.7 })
+      expect(useCanvasStore.getState().nodes.map((n) => ({ id: n.id, position: { ...n.position } }))).toEqual(before)
     })
   })
 })

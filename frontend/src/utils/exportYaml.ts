@@ -109,12 +109,18 @@ export function exportCanvasToYaml(nodes: Node<NodeData>[], edges: Edge<EdgeData
       }))
     }
 
-    // Appearance overrides. `width`/`height` are legacy zone geometry, and
-    // unset keys are dropped so an untouched node writes nothing.
+    // Appearance overrides. `width`/`height` are legacy zone geometry,
+    // `docker_source` is a canvas-local Docker binding that must not travel in
+    // YAML, and unset keys are dropped so an untouched node writes nothing.
     if (d.custom_colors) {
       const style = Object.fromEntries(
         Object.entries(d.custom_colors).filter(
-          ([key, value]) => key !== 'width' && key !== 'height' && value !== undefined && value !== null,
+          ([key, value]) =>
+            key !== 'width' &&
+            key !== 'height' &&
+            key !== 'docker_source' &&
+            value !== undefined &&
+            value !== null,
         ),
       )
       if (Object.keys(style).length > 0) entry.nodeStyle = style

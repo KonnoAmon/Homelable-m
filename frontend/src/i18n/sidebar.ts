@@ -55,6 +55,7 @@ const en = {
 
   // Version badge
   changelog: 'Changelog',
+  baselineVersion: 'Baseline version',
   updateAvailable: (version: string) => `↑ v${version} available`,
 
   // Toasts and prompts
@@ -123,6 +124,7 @@ const zhCN: typeof en = {
 
   // Version badge
   changelog: '更新日志',
+  baselineVersion: '基线版本',
   updateAvailable: (version: string) => `↑ v${version} 可用`,
 
   // Toasts and prompts

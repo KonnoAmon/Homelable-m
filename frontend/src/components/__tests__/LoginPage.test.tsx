@@ -35,14 +35,14 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).toBeDefined()
   })
 
-  it('renders the official Homelable logo mark — not a generic lucide icon', () => {
+  it('renders the Homelable-m mark — not a generic lucide icon', () => {
     render(<LoginPage />)
     const svg = screen.getByTestId('logo-mark')
-    // The official mark from docs/logo/icon.svg, not lucide's Network glyph
-    expect(svg.querySelector('path')?.getAttribute('d'))
-      .toBe('M32 11 L53 30 L48 30 L48 53 L16 53 L16 30 L11 30 Z')
+    // Original M-shaped network, not lucide's Network glyph
+    expect(screen.getByTestId('logo-m').getAttribute('d'))
+      .toBe('M14 48 L24 20 L32 35 L40 20 L50 48')
     expect(svg.classList.contains('lucide')).toBe(false)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Homelable')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Homelable-m')
     expect(screen.getByText('HomeLab Visualizer')).toBeDefined()
   })
 

@@ -16,6 +16,21 @@ const en = {
   demoBadge: 'Local demo',
   demoHint: 'Sample data only. This demo never contacts a Docker host.',
 
+  boundLabel: 'Remembered source:',
+  boundInvalid: (source: string) =>
+    `“${source}” is not in the server’s configured sources. The configuration may have changed. Pick another source or switch to offline JSON.`,
+  unbind: 'Remove binding',
+  unbindHint:
+    'Removes this host’s source binding only. Containers stay in place, and other hosts are not affected.',
+  sourceUnavailable: (source: string) => `${source} (not configured)`,
+
+  rememberToggle: 'Remember this host’s data source',
+  rememberHint:
+    'Saved with the canvas after a clean preview and confirm. A binding never starts sync by itself.',
+  rememberNeedsPreview: 'Fetch a clean preview to save or change this binding.',
+  bindingSaved: (source: string) => `Remembered source ${source} for this host.`,
+  bindingRemoved: 'Source binding removed. Containers were left in place.',
+
   syncToggle: 'Sync every 60 seconds while this canvas is open',
   syncHint:
     'Only new and changed containers are merged. Manual layout and undo history are kept.',
@@ -47,6 +62,19 @@ const zhCN: typeof en = {
 
   demoBadge: '本地演示',
   demoHint: '仅使用虚构样例，本地演示不会连接任何 Docker 宿主机。',
+
+  boundLabel: '已绑定来源：',
+  boundInvalid: (source) =>
+    `来源“${source}”不在服务器已配置的来源中，配置可能已失效。请重新选择来源，或切换到离线 JSON。`,
+  unbind: '解除绑定',
+  unbindHint: '仅解除此宿主机的来源绑定，不会删除容器，也不会影响其他宿主机。',
+  sourceUnavailable: (source) => `${source}（未配置）`,
+
+  rememberToggle: '记住此宿主机的数据源',
+  rememberHint: '在无冲突预览后确认时随画布保存。绑定本身不会自动开启同步。',
+  rememberNeedsPreview: '请先获取无冲突的预览，再保存或更换绑定。',
+  bindingSaved: (source) => `已为此宿主机记住来源 ${source}。`,
+  bindingRemoved: '已解除来源绑定，容器保持不变。',
 
   syncToggle: '画布打开期间每 60 秒同步一次',
   syncHint: '只合并新增和变更的容器，保留手工布局与撤销记录。',

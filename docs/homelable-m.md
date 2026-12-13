@@ -11,7 +11,7 @@
 - 基于 [Pouzor/homelable v3.8.0](https://github.com/Pouzor/homelable/tree/v3.8.0) 的 0c0418f，上游远端为 `upstream`，个人仓库为 `origin`，本项目开发分支为 `homelable-m/main`。保留上游历史、LICENSE、VERSION 和常规启动方式。
 - 前端在 frontend 执行 `npm ci` 后运行 `npm run dev:demo`，访问 http://127.0.0.1:5178 。使用浏览器本地存储，首次展示虚构清单。保存后必须在相同浏览器和地址查看。导入其他文件之前请新建画布或先导出备份。
 - 后端在 backend 执行 `uv venv --python 3.12 .venv` 和 `uv pip install -r requirements.txt`。从项目根目录执行 `(cd backend && STATUS_CHECKER_ENABLED=false .venv/bin/python -m pytest -q tests/test_canvas.py)` 即可在内存数据库验证画布接口。演示不依赖后端。
-- 自托管请参考 [安装说明](../INSTALLATION.md) 中的源码构建流程。上游预构建镜像不含本分支修改。浏览器演示与后端数据库是两套存储，演示并不会写入自托管实例。
+- 自托管请参考[中文部署指南](deploy-zh.md)，使用本分支的 `compose.homelable-m.yaml` 从源码构建。上游预构建镜像不含本分支修改。浏览器演示与后端数据库是两套存储，演示并不会写入自托管实例。
 
 ## 演示与清单
 
@@ -21,6 +21,13 @@
 4. **导出（Export）** 导出的是拓扑和设备字段。YAML 不带绝对坐标，保留手工位置要用 **保存（Save）**。宿主机扩容可能与周边设备相交，用户可以拖开，或主动点 **自动排版（Auto Layout）** 重新排版。
 5. 在网络画布的侧栏打开 **容器清单（Container manifest）**，选择一个 Docker 宿主机，载入[示例 JSON](../frontend/src/data/containers.example.json)。预览后确认导入，再点 **保存**。重新导入相同清单时，两条记录都应显示“无变化”。
 6. 体验自动刷新时，在同一弹窗中选择只读来源 `demo`，点击 **获取预览**。检查结果后勾选 **画布打开期间每 60 秒同步一次** 并确认。无变化时也能开启。演示只读取本地样例。自托管实例用 [DOCKER_SOURCES 配置只读来源](container-manifest.md#只读-docker-数据源可选)。
+
+## 部署关系和多宿主机
+
+1. 在初始示例画布上再导入[分层示例](../frontend/src/data/deployment.example.yaml)，新增 9 个节点。切换 **部署层级** 到 **虚拟机**，会显示“应用虚拟机”和它的上级“虚拟化平台”。切换到 **容器** 仍能看到对应的上级设备。
+2. 打开 **部署关系**，按名称、类型或 IP 搜索。搜索“订单 API”能看到“虚拟化平台 / 应用虚拟机 / 订单 API”。点选结果返回全部层级并定位。树的层级来自节点的父子关系，物理连线不参与推断。切换层级不改变坐标和保存内容。
+3. 在 **容器清单** 里为“应用服务器”选择 `demo`，为“Docker 主机”选择 `demo-edge`。每次先获取预览，勾选 **记住此宿主机的数据源** 和 **画布打开期间每 60 秒同步一次**，确认导入。两个来源分别使用[主机一清单](../frontend/src/data/containers.example.json)与[主机二清单](../frontend/src/data/containers.edge.example.json)。
+4. 分别停止同步或全部停止。点 **保存** 后刷新，来源键仍随画布保留，定时同步需手动开启。解除绑定不会删除已有容器，可撤销。YAML 不包含宿主机绑定。具体见[容器清单](container-manifest.md)。
 
 ## 设备环境与用途筛选
 
@@ -48,7 +55,7 @@
 | --- | --- | --- |
 | 设备与环境 | 库存的 hostname、ip、os、硬件字段及 properties，见 frontend/src/utils/standaloneStorage.ts 与 canvasSerializer.ts | 仅展示明确选择的字段。自定义备注优先保留 |
 | 网络连接 | 现有节点的 links 与端口，见 frontend/src/types/yaml.ts | 物理连接与部署归属分别表达。缺少证据的关系留给用户补 |
-| 部署归属 | docker_host 和 docker_container，以 parent、virtual 关系关联。运行时使用 parent_id、parentId 和相对坐标 | 宿主机移动时子节点一起移动。网络连接不代表父子嵌套 |
+| 部署归属 | 通过 YAML 的 parent 关联宿主机、虚拟机与容器，运行时使用 parent_id、parentId 和相对坐标 | 宿主机移动时子节点一起移动。网络连接不代表父子嵌套 |
 | 画布 | frontend/src/stores/canvasStore.ts、utils/layout.ts | 用户管理位置、分组、配色、手工连线和折叠状态，导入不覆盖已有布局 |
 | 界面语言 | frontend/src/lib/locale.ts 与 src/i18n | 只替换界面文案，不改用户与设备数据、已有文档、YAML 或接口结构。按稳定类型或状态判断行为，不用译文做条件 |
 | 持续同步 | 后端配置只读 Docker 来源。当前网络画布按需拉取 | YAML 按 label 去重，只适合初次建图和追加。持续同步按来源、宿主机和工作负载的稳定标识匹配，避免跨主机误合并 |
@@ -75,10 +82,14 @@
 - 在本地 Chrome 用虚构样例验证中英文预览、JSON 文件选择和中文窄屏显示。取消导入仍为 8 个节点，确认后为 10 个，整批撤销再重做恢复为 10 个。保存刷新后，重复导入显示两条“无变化”。更新一条记录的镜像、状态和端口后，10 个节点的 ID 和坐标均未变。同名不同 ID 及包含额外环境变量字段的清单均被阻止。
 - D5/D6 相关前端测试共 17 个文件、302 项通过，生产构建通过，改动涉及的前端文件 ESLint 无错误。后端 72 项测试通过，覆盖模拟 Docker 响应、应用鉴权、容器合并持久化和同一设备在两张画布独立选择字段。全程使用虚构数据和内存测试库。
 - 本地 Chrome 验证中文示例从 8 个节点导入到 10 个，等待实际一轮 60 秒后状态变为“已同步”，没有新增重复节点。手动停止有效。保存刷新后，修改的用途和隐藏内存的选择均保留。英文无变化预览可以启用同步。中英文用途筛选保留了用户填写的原文。
+- D7 至 D9 相关前端回归覆盖 22 个文件、402 项测试，改动涉及的 TypeScript 文件通过 ESLint，生产构建通过。后端容器清单、来源与画布绑定测试共 9 项通过。构建仍有大包提示，Node 和 Authlib 有弃用提示。
+- 本地 Chrome 用虚构数据从初始 8 个节点追加到 17 个节点。两台宿主机分别导入 2 个容器，同步一轮后仍为 21 个节点。停掉其中一台不影响另一台。保存再刷新，两个来源都能预选，同步会话未自动重启。解除绑定和撤销都未删除容器。
+- 虚拟机筛选保留上级设备。部署树搜索和跨层定位可用，点选“订单 API”恢复完整画布并显示详情。切换中英文后，画布节点数保持 21 个，检查方式显示为“无”或“None”。
+- 在隔离的 Compose 项目中从源码构建前后端，验证初始化文件权限和防覆盖、健康检查、中英文登录页、登录鉴权、默认来源为空及前后端 MIT 文本。保留测试卷移除并重建容器后，重新登录验证宿主机来源、手工坐标和容器归属仍在。未接入真实设备，未做生产部署和备份恢复演练。
 
 ## 子代理交接
 
-D1 至 D6 和 L1 至 L3 已通过本地验收。D5 默认关闭，真实设备联调待定。新增预览、冲突原因和空状态已同时提供中英文。D3/D4 的数据匹配按以下约定执行，用户说明见 [container-manifest.md](container-manifest.md)。
+D1 至 D9 和 L1 至 L3 已通过本地验收。D5 默认关闭，真实设备联调待定。新增预览、冲突原因和空状态已同时提供中英文。D3/D4 的数据匹配按以下约定执行，用户说明见 [container-manifest.md](container-manifest.md)。
 
 - 一次选择一个目标宿主机。输入采用脱敏的容器列表，只处理来源标识、容器标识、名称、镜像、运行状态、端口和可选的 Compose 项目与服务名。不接收原始环境变量或凭据。
 - 先匹配宿主机，再匹配工作负载。同名不同主机独立显示。容器重建使 ID 改变而无可靠映射时，列出冲突由用户处理。不要只按 label 更新。
@@ -97,5 +108,8 @@ D1 至 D6 和 L1 至 L3 已通过本地验收。D5 默认关闭，真实设备�
 | D4 匹配和合并 | 已验收 | D3，主控确认身份映射 | 同一清单导入两次不重复。更新镜像和端口后保留手工位置和连线，可撤销。用库存与画布往返测试验证 | utils/mergeContainers.ts、utils/containerFields.ts、stores/canvasStore.ts |
 | D5 可选只读同步 | 本地验收通过 | D4 | 可配置只读代理，单次预览或为当前画布开启定时刷新。关闭、离线、空结果、冲突、部分失败均不删设备 | backend/app/services/docker_service.py、api/routes/docker.py、frontend/src/hooks/useDockerSync.ts |
 | D6 环境与展示细节 | 本地验收通过 | M2 | 选择节点展示字段、按用途筛选，隐藏后不丢数据。用同一设备的两个画布核验 | components/canvas/nodes、components/panels |
+| D7 多宿主机绑定 | 本地验收通过 | D5 | 每台主机可记住一个来源键。独立预览、同步、停止与解绑。绑定随画布保存，刷新后需手动开启同步 | utils/dockerBinding.ts、hooks/useDockerSync.ts |
+| D8 部署分层与定位 | 本地验收通过 | D6 | 设备、虚拟机、容器的分层显示与部署树搜索，可跨层定位并保留原布局 | utils/deploymentLayers.ts、components/canvas/DeploymentNavigator.tsx |
+| D9 独立品牌与源码部署 | 本地验收通过 | D7、D8 | 独立标识及登录页，默认关闭 GitHub 版本查询。中文部署说明、管理员初始化、Compose 构建与数据持久化 | compose.homelable-m.yaml、scripts/setup-homelable-m.py、[中文部署指南](deploy-zh.md) |
 
 本次未连接真实宿主机。实机联调前需确定允许访问的只读来源和对应的画布宿主机。当前不做监控平台重写、全站换肤、批量设备操作或生产部署。

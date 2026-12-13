@@ -27,7 +27,9 @@ import {
 import { previewContainers, type PreviewRow } from '@/utils/containerPreview'
 import { readContainerFields } from '@/utils/containerFields'
 import { mergeContainers } from '@/utils/mergeContainers'
+import { dockerSourceFor, withDockerSource } from '@/utils/dockerBinding'
 import { DockerSourcePicker, type DockerSourceStatus } from './DockerSourcePicker'
+import { dockerSourcePickerMessages } from '@/i18n/dockerSourcePicker'
 import { dockerSourcesAvailable, dockerSourcesDemo, fetchDockerManifest } from '@/api/dockerSources'
 import type { DockerSyncControl } from '@/hooks/useDockerSync'
 import sample from '@/data/containers.example.json?raw'
@@ -127,14 +129,21 @@ function fieldChanges(
 export function ContainerImportModal({ open, onClose, sync }: ContainerImportModalProps) {
   const locale = useLocale()
   const t = containerImportMessages[locale]
+  const sourceT = dockerSourcePickerMessages[locale]
   const nodes = useCanvasStore((state) => state.nodes)
   const edges = useCanvasStore((state) => state.edges)
   const applyLayout = useCanvasStore((state) => state.applyLayout)
 
   const hosts = useMemo(() => nodes.filter(isDockerHost), [nodes])
+  const isActiveTarget = (targetHostId: string, targetSource: string) =>
+    !!targetSource &&
+    !!sync?.sessions.some(
+      (session) => session.hostId === targetHostId && session.source === targetSource,
+    )
   // The parent mounts this modal only while it is open. A single host can be
   // selected up front; several hosts stay an explicit choice so the import
-  // never guesses the target.
+  // never guesses the target. A remembered binding only preselects the source;
+  // it never fetches or starts sync on its own.
   const [hostId, setHostId] = useState(() => (hosts.length === 1 ? hosts[0].id : ''))
   const [text, setText] = useState('')
   const [reading, setReading] = useState(false)
@@ -142,17 +151,28 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
   const [importing, setImporting] = useState(false)
   // Read-only source mode is separate from the editable JSON. A source is
   // never treated as verified data until the user explicitly fetches it.
-  const [source, setSource] = useState('')
+  const [source, setSource] = useState(() =>
+    hosts.length === 1 ? dockerSourceFor(hosts[0].data) : '',
+  )
   const [sourceManifest, setSourceManifest] = useState<ContainerManifest | null>(null)
   const [sourceFetching, setSourceFetching] = useState(false)
   const [sourceError, setSourceError] = useState(false)
-  const [syncChecked, setSyncChecked] = useState(false)
+  const [rememberChecked, setRememberChecked] = useState(false)
+  const [syncChecked, setSyncChecked] = useState(() => {
+    if (hosts.length !== 1) return false
+    const initialSource = dockerSourceFor(hosts[0].data)
+    return !!sync?.sessions.some(
+      (session) =>
+        session.hostId === hosts[0].id && session.source === initialSource,
+    )
+  })
   const fileRequest = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const sourceRequest = useRef(0)
   const sourceAbort = useRef<AbortController | null>(null)
 
   const selectedHost = hosts.find((host) => host.id === hostId)
+  const boundSource = selectedHost ? dockerSourceFor(selectedHost.data) : ''
   const sourceMode = dockerSourcesAvailable && !!sync && source !== ''
   const nodeById = useMemo(() => {
     const map = new Map<string, Node<NodeData>>()
@@ -216,7 +236,7 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
       !sourceError &&
       !sourceFetching &&
       !importing &&
-      (syncChecked || changes > 0)
+      (syncChecked || rememberChecked || changes > 0)
     : !!selectedHost &&
       !!parsed.manifest &&
       containerCount > 0 &&
@@ -239,21 +259,22 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
   const handleHostChange = (nextHostId: string) => {
     if (nextHostId === hostId) return
     resetSourcePreview()
+    const nextHost = hosts.find((host) => host.id === nextHostId)
+    const nextSource = nextHost ? dockerSourceFor(nextHost.data) : ''
     setHostId(nextHostId)
-    setSyncChecked(false)
+    // Selecting a host only preselects its binding. The user still has to ask
+    // for a preview and opt in; no request or sync session starts here.
+    setSource(nextSource)
+    setRememberChecked(false)
+    setSyncChecked(isActiveTarget(nextHostId, nextSource))
   }
 
   const handleSourceChange = (nextSource: string) => {
     if (nextSource === source) return
     resetSourcePreview()
     setSource(nextSource)
-    const activeTarget = sync?.target
-    const sameTarget =
-      !!activeTarget &&
-      !!nextSource &&
-      activeTarget.hostId === hostId &&
-      activeTarget.source === nextSource
-    setSyncChecked(sameTarget)
+    setRememberChecked(false)
+    setSyncChecked(isActiveTarget(hostId, nextSource))
   }
 
   const handleFetchSource = async () => {
@@ -265,7 +286,10 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
     setSourceFetching(true)
     setSourceError(false)
     setSourceManifest(null)
-    setSyncChecked(false)
+    setRememberChecked(false)
+    // A re-preview keeps a session already running for this host and source.
+    // A different host or source still defaults to off until the user opts in.
+    setSyncChecked(isActiveTarget(hostId, source))
     try {
       const manifest = await fetchDockerManifest(source, controller.signal)
       if (request !== sourceRequest.current) return
@@ -334,25 +358,58 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
     setImporting(true)
     try {
       const result = mergeContainers(activeManifest, selectedHost.id, nodes, edges)
+      const previousBinding = dockerSourceFor(selectedHost.data)
+      const writesBinding =
+        sourceMode && rememberChecked && !!sourceManifest && !sourceError
+      // The binding and the container merge share one history entry, so one
+      // undo reverts both and a no-change preview still writes nothing.
+      const nextNodes = writesBinding
+        ? withDockerSource(result.nodes, selectedHost.id, source)
+        : result.nodes
+      const layoutChanged = nextNodes !== nodes || result.edges !== edges
+      if (layoutChanged) applyLayout(nextNodes, result.edges)
       if (result.added + result.updated > 0) {
-        applyLayout(result.nodes, result.edges)
         toast.success(t.imported(result.added, result.updated))
+      } else if (writesBinding && previousBinding !== source) {
+        toast.success(sourceT.bindingSaved(source))
       }
-      if (sourceMode) {
+      if (sourceMode && sourceManifest) {
         const target = { hostId: selectedHost.id, source }
-        const activeTarget = sync?.target
-        const sameTarget =
-          !!activeTarget &&
-          activeTarget.hostId === target.hostId &&
-          activeTarget.source === target.source
-        if (syncChecked) sync?.start(target)
-        else if (sameTarget) sync?.stop()
+        const activeTarget = sync?.sessions.find(
+          (session) => session.hostId === selectedHost.id,
+        )
+        // Remembering a different source changes the binding the temporary
+        // session was started with, so the hook ends that session. A checked
+        // confirm then starts again for the new binding instead of skipping.
+        const bindingChanged = writesBinding && previousBinding !== source
+        if (syncChecked) {
+          // Leave an already running matching session untouched.
+          if (bindingChanged || !activeTarget || activeTarget.source !== source) {
+            sync?.start(target)
+          }
+        } else if (activeTarget?.source === source) {
+          // Only this host is stopped; other hosts keep their own sessions.
+          sync?.stop(selectedHost.id)
+        }
       }
       onClose()
     } catch {
       toast.error(t.importFailed)
       setImporting(false)
     }
+  }
+
+  const handleUnbind = () => {
+    if (!selectedHost) return
+    const nextNodes = withDockerSource(nodes, selectedHost.id, '')
+    if (nextNodes === nodes) return
+    // Removing a binding never removes containers. It stops only this host's
+    // active target, and the pending canvas change can be undone as one step.
+    sync?.stop(selectedHost.id)
+    applyLayout(nextNodes, edges)
+    setRememberChecked(false)
+    setSyncChecked(false)
+    toast.success(sourceT.bindingRemoved)
   }
 
   const previewSection =
@@ -465,6 +522,10 @@ export function ContainerImportModal({ open, onClose, sync }: ContainerImportMod
               status={sourceStatus}
               containerCount={containerCount}
               conflictCount={conflicts}
+              boundSource={boundSource}
+              onUnbind={handleUnbind}
+              rememberChecked={rememberChecked}
+              onRememberCheckedChange={setRememberChecked}
               syncChecked={syncChecked}
               onSyncCheckedChange={setSyncChecked}
               syncReady={sourceSyncReady}

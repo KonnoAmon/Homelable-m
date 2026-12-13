@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { DetailPanel } from '../DetailPanel'
 import * as canvasStore from '@/stores/canvasStore'
+import { useLocaleStore } from '@/lib/locale'
 import type { NodeData } from '@/types'
 import type { Node } from '@xyflow/react'
 
@@ -47,6 +48,7 @@ function setupStore(nodeData: Partial<NodeData> = {}, serviceStatuses: Record<st
 
 describe('DetailPanel', () => {
   beforeEach(() => {
+    useLocaleStore.setState({ locale: 'en' })
     vi.mocked(canvasStore.useCanvasStore).mockReturnValue({
       nodes: [],
       selectedNodeId: null,
@@ -1045,6 +1047,28 @@ describe('DetailPanel', () => {
       setupSized({ width: 340, height: 100 })
       rerender(<DetailPanel onEdit={vi.fn()} />)
       expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('340')
+    })
+  })
+
+  describe('Check method', () => {
+    it('shows a readable label instead of the raw enum value', () => {
+      setupStore({ check_method: 'none' })
+      render(<DetailPanel onEdit={vi.fn()} />)
+      expect(screen.getByText('None')).toBeInTheDocument()
+      expect(screen.queryByText('none')).not.toBeInTheDocument()
+    })
+
+    it('localizes a known check method', () => {
+      useLocaleStore.setState({ locale: 'zh-CN' })
+      setupStore({ check_method: 'health' })
+      render(<DetailPanel onEdit={vi.fn()} />)
+      expect(screen.getByText('健康检查')).toBeInTheDocument()
+    })
+
+    it('shows an unknown value verbatim', () => {
+      setupStore({ check_method: 'smtp' as unknown as NodeData['check_method'] })
+      render(<DetailPanel onEdit={vi.fn()} />)
+      expect(screen.getByText('smtp')).toBeInTheDocument()
     })
   })
 })

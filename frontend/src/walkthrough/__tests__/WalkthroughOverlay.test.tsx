@@ -17,13 +17,13 @@ afterEach(() => cleanup())
 describe('WalkthroughOverlay', () => {
   it('renders nothing while inactive', () => {
     renderWithProviders(<WalkthroughOverlay />)
-    expect(screen.queryByText('Welcome to Homelable')).not.toBeInTheDocument()
+    expect(screen.queryByText('Welcome to Homelable-m')).not.toBeInTheDocument()
   })
 
   it('shows the first step and progress when active', () => {
     renderWithProviders(<WalkthroughOverlay />)
     startTour()
-    expect(screen.getByText('Welcome to Homelable')).toBeInTheDocument()
+    expect(screen.getByText('Welcome to Homelable-m')).toBeInTheDocument()
     expect(screen.getByText(`1/${TOTAL}`)).toBeInTheDocument()
   })
 
@@ -33,7 +33,15 @@ describe('WalkthroughOverlay', () => {
     fireEvent.click(screen.getByText('Next'))
     expect(screen.getByText('Scan your network')).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Previous step'))
-    expect(screen.getByText('Welcome to Homelable')).toBeInTheDocument()
+    expect(screen.getByText('Welcome to Homelable-m')).toBeInTheDocument()
+  })
+
+  it('points the closing help link at the Homelable-m repository', () => {
+    const end = getSteps(false).find((step) => step.id === 'end')
+    expect(end?.link).toEqual({
+      label: 'Open on GitHub',
+      href: 'https://github.com/KonnoAmon/Homelable-m',
+    })
   })
 
   it('lets the progress strip give way, not the Next button', () => {
@@ -55,6 +63,6 @@ describe('WalkthroughOverlay', () => {
     startTour()
     fireEvent.click(screen.getByLabelText('Skip walkthrough'))
     expect(useWalkthroughStore.getState().isActive).toBe(false)
-    expect(screen.queryByText('Welcome to Homelable')).not.toBeInTheDocument()
+    expect(screen.queryByText('Welcome to Homelable-m')).not.toBeInTheDocument()
   })
 })

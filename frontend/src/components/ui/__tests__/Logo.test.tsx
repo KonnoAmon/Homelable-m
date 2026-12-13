@@ -3,27 +3,27 @@ import { render, screen } from '@testing-library/react'
 import { Logo } from '../Logo'
 
 describe('Logo', () => {
-  it('renders the official mark (house + network nodes), not a placeholder icon', () => {
+  it('renders the Homelable-m mark (M stroke joining four network nodes), not a placeholder icon', () => {
     render(<Logo />)
     const svg = screen.getByTestId('logo-mark')
-    // Canonical house outline from docs/logo/icon.svg
-    expect(svg.querySelector('path')?.getAttribute('d'))
-      .toBe('M32 11 L53 30 L48 30 L48 53 L16 53 L16 30 L11 30 Z')
-    // Center hub + 3 peripheral nodes + hub glow + 2 background circles
+    // Original M-shaped network, shared with public/favicon.svg.
+    expect(screen.getByTestId('logo-m').getAttribute('d'))
+      .toBe('M14 48 L24 20 L32 35 L40 20 L50 48')
+    // Four network nodes, a connector ring, and the two background circles.
+    expect(svg.querySelectorAll('circle[data-node]').length).toBe(4)
     expect(svg.querySelectorAll('circle').length).toBe(7)
   })
 
-  it('uses the canonical wordmark colors (Home #e6edf3 / lable #00d4ff)', () => {
+  it('renders the Homelable-m wordmark with the two-tone brand treatment', () => {
     render(<Logo showText />)
-    // Through the interface tokens, falling back to the canonical colours —
-    // which are exactly what --foreground / --primary hold under Classic.
-    expect(screen.getByText('Home').style.color).toBe('var(--foreground, #e6edf3)')
-    expect(screen.getByText('lable').style.color).toBe('var(--primary, #00d4ff)')
+    expect(screen.getByTestId('logo-wordmark')).toHaveTextContent('Homelable-m')
+    expect(screen.getByText('Homelable').style.color).toBe('var(--foreground, #e6edf3)')
+    expect(screen.getByText('-m').style.color).toBe('var(--primary, #00d4ff)')
   })
 
   it('hides the wordmark when showText is false', () => {
     render(<Logo showText={false} />)
-    expect(screen.queryByText('Home')).toBeNull()
+    expect(screen.queryByTestId('logo-wordmark')).toBeNull()
     expect(screen.getByTestId('logo-mark')).toBeInTheDocument()
   })
 
@@ -34,7 +34,7 @@ describe('Logo', () => {
     expect(svg.getAttribute('height')).toBe('64')
   })
 
-  it('generates unique gradient/filter ids per instance — two logos can coexist', () => {
+  it('generates unique gradient ids per instance — two logos can coexist', () => {
     // Sidebar and Toolbar both render a Logo at the same time; duplicate SVG
     // defs ids would make one instance reference the other's gradient.
     render(<><Logo /><Logo /></>)

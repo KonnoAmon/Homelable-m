@@ -1,15 +1,15 @@
 # Homelable-m
 
-在浏览器里把路由器、交换机、服务器和 Docker 容器画在同一张图上。用 YAML 清单生成拓扑，拖动宿主机时，内部容器一起移动。再次导入时，新设备排在已有图的右侧，已摆好的设备保留原位。
+在浏览器里把路由器、交换机、服务器、虚拟机和 Docker 容器画在同一张图上。用 YAML 清单生成拓扑，拖动宿主机时，内部容器一起移动。再次导入时，新设备排在已有图的右侧，已摆好的设备保留原位。
 
-[使用示例与开发计划](docs/homelable-m.md) · [容器清单](docs/container-manifest.md) · [示例清单](frontend/src/data/homelable-m.yaml) · [容器清单示例](frontend/src/data/containers.example.json) · [MIT 许可证](LICENSE)
+[中文部署指南](docs/deploy-zh.md) · [使用示例与开发计划](docs/homelable-m.md) · [容器清单](docs/container-manifest.md) · [示例清单](frontend/src/data/homelable-m.yaml) · [容器清单示例](frontend/src/data/containers.example.json) · [MIT 许可证](LICENSE)
 
 ## 运行离线演示
 
 在安装了 Node.js 22.12+ 和 npm 的 macOS 或 Linux 上执行以下命令。
 
 ```bash
-git clone https://github.com/KonnoAmon/Homelable-m.git
+git clone --branch homelable-m/main https://github.com/KonnoAmon/Homelable-m.git
 cd Homelable-m/frontend
 npm ci
 npm run dev:demo
@@ -22,7 +22,19 @@ npm run dev:demo
 - YAML 导入按同一画布内的名称去重，同名条目会跳过，适合初次建图和追加。容器清单按宿主机、来源和容器 ID 增量匹配，可先预览再确认。
 - 自托管实例可由管理员配置只读 Docker 数据源，默认关闭，前端不接触上游 URL。在“容器清单”中选择来源并获取预览，无冲突时可勾选同步并确认。同步仅在当前网络画布打开期间生效，每 60 秒拉取一次，只合并新增和变更，不删除未出现的容器，也不强制保存。本地演示只使用虚构样例，不连接 Docker。详见 [容器清单](docs/container-manifest.md)。
 - 单击设备，在 **设备环境** 中填写用途和运行时，勾选当前画布要显示的字段。画布右上角可以按用途筛选。[设备环境与用途筛选](docs/homelable-m.md#设备环境与用途筛选)
-- 运行本项目的修改版请使用本仓库源码。原项目的安装脚本和预构建镜像指向上游版本。
+- 导入[分层示例](frontend/src/data/deployment.example.yaml)，打开 **部署关系** 搜索“订单 API”，可以从虚拟化平台一路定位到虚拟机里的容器。切换层级不会改写布局。
+- 在 **容器清单** 里分别为“应用服务器”和“Docker 主机”选择 `demo` 和 `demo-edge`，获取预览后勾选 **记住此宿主机的数据源**，确认导入并保存。两台主机可以独立同步和停止。重新打开画布只恢复绑定，需手动开启同步。
+
+## 在本机用 Docker Compose 部署
+
+从本分支仓库根目录运行以下命令，先按提示设置管理员账号和密码。详细要求、更新及备份步骤见[中文部署指南](docs/deploy-zh.md)。
+
+```bash
+python3 scripts/setup-homelable-m.py
+docker compose -f compose.homelable-m.yaml up -d --build
+```
+
+打开 [本机登录页](http://127.0.0.1:3018/)。默认只监听本机地址，使用独立数据卷保存设计和设备，不挂载 Docker socket。离线演示和自托管实例分别保存数据。上游预构建镜像不含本分支修改。
 
 ## 来源与许可
 

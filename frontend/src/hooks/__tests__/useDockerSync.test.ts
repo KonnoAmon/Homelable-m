@@ -13,7 +13,9 @@ vi.mock('@/api/dockerSources', () => ({
 
 const fetchMock = vi.mocked(fetchDockerManifest)
 const HOST_ID = 'host-1'
+const HOST_2_ID = 'host-2'
 const TARGET = { hostId: HOST_ID, source: 'lab' }
+const TARGET_2 = { hostId: HOST_2_ID, source: 'backup' }
 
 const web: ManifestItem = {
   id: 'c1',
@@ -23,6 +25,14 @@ const web: ManifestItem = {
   ports: ['8080:80/tcp'],
 }
 
+const db: ManifestItem = {
+  id: 'c2',
+  name: 'db',
+  image: 'postgres:16',
+  state: 'running',
+  ports: [],
+}
+
 function manifest(
   containers: ManifestItem[] = [web],
   source = 'lab',
@@ -30,15 +40,26 @@ function manifest(
   return { source, containers }
 }
 
-function hostNode(): Node<NodeData> {
+function hostNode(id = HOST_ID, source?: string): Node<NodeData> {
   return {
-    id: HOST_ID,
+    id,
     type: 'docker_host',
     position: { x: 100, y: 100 },
     width: 240,
     height: 140,
-    data: { label: 'lab', type: 'docker_host', status: 'unknown', services: [] },
+    data: {
+      label: id,
+      type: 'docker_host',
+      status: 'unknown',
+      services: [],
+      ...(source ? { custom_colors: { docker_source: source } } : {}),
+    },
   }
+}
+
+/** Two hosts served by two independent source keys. */
+function route(source: string): ContainerManifest {
+  return source === 'lab' ? manifest([web], 'lab') : manifest([db], 'backup')
 }
 
 interface Props {
@@ -46,6 +67,8 @@ interface Props {
   enabled: boolean
   paused: boolean
 }
+
+type HookResult = { current: ReturnType<typeof useDockerSync> }
 
 function renderSync(overrides: Partial<Props> = {}) {
   return renderHook(
@@ -67,12 +90,44 @@ async function advance(ms: number) {
   })
 }
 
-function start(result: { current: ReturnType<typeof useDockerSync> }) {
-  act(() => result.current.start(TARGET))
+function start(result: HookResult, target = TARGET) {
+  act(() => result.current.start(target))
+}
+
+function stop(result: HookResult, hostId?: string) {
+  act(() => result.current.stop(hostId))
+}
+
+function sessionOf(result: HookResult, hostId = HOST_ID) {
+  return result.current.sessions.find((session) => session.hostId === hostId)
+}
+
+function statusOf(result: HookResult, hostId = HOST_ID) {
+  return sessionOf(result, hostId)?.status
+}
+
+function callsFor(source: string): number {
+  return fetchMock.mock.calls.filter(([key]) => key === source).length
 }
 
 function nodeCount(): number {
   return useCanvasStore.getState().nodes.length
+}
+
+function bindHost(hostId: string, source: string) {
+  const { nodes, edges } = useCanvasStore.getState()
+  const next = nodes.map((node) =>
+    node.id === hostId
+      ? {
+          ...node,
+          data: {
+            ...node.data,
+            custom_colors: { ...(node.data.custom_colors ?? {}), docker_source: source },
+          },
+        }
+      : node,
+  )
+  act(() => useCanvasStore.getState().applyLayout(next, edges))
 }
 
 beforeEach(() => {
@@ -91,8 +146,7 @@ describe('useDockerSync', () => {
     const { result } = renderSync()
 
     start(result)
-    expect(result.current.target).toEqual(TARGET)
-    expect(result.current.status).toBe('waiting')
+    expect(result.current.sessions).toEqual([{ ...TARGET, status: 'waiting' }])
 
     await advance(59_999)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -100,7 +154,7 @@ describe('useDockerSync', () => {
     await advance(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('lab', expect.any(AbortSignal))
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
     expect(nodeCount()).toBe(2)
     expect(useCanvasStore.getState().nodes.some((node) => node.data.label === 'web')).toBe(true)
   })
@@ -116,7 +170,7 @@ describe('useDockerSync', () => {
 
     await advance(60_000)
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
     expect(useCanvasStore.getState().nodes).toBe(nodes)
     expect(useCanvasStore.getState().past).toHaveLength(history.length)
   })
@@ -130,7 +184,7 @@ describe('useDockerSync', () => {
 
     await advance(120_000)
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(result.current.target).toEqual(TARGET)
+    expect(sessionOf(result)).toMatchObject({ ...TARGET, status: 'waiting' })
 
     rerender({ designId: 'design-1', enabled: true, paused: false })
     await advance(59_999)
@@ -138,7 +192,7 @@ describe('useDockerSync', () => {
 
     await advance(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
   })
 
   it('stops permanently when the canvas is left', async () => {
@@ -146,13 +200,13 @@ describe('useDockerSync', () => {
 
     start(result)
     rerender({ designId: 'design-1', enabled: false, paused: false })
-    expect(result.current.target).toBeNull()
+    expect(result.current.sessions).toEqual([])
 
     await advance(120_000)
     expect(fetchMock).not.toHaveBeenCalled()
 
-    act(() => result.current.start(TARGET))
-    expect(result.current.target).toBeNull()
+    start(result)
+    expect(result.current.sessions).toEqual([])
   })
 
   it('stops permanently when the design changes', async () => {
@@ -160,7 +214,7 @@ describe('useDockerSync', () => {
 
     start(result)
     rerender({ designId: 'design-2', enabled: true, paused: false })
-    expect(result.current.target).toBeNull()
+    expect(result.current.sessions).toEqual([])
 
     await advance(120_000)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -171,7 +225,7 @@ describe('useDockerSync', () => {
 
     start(result)
     act(() => useCanvasStore.getState().loadCanvas([], []))
-    expect(result.current.target).toBeNull()
+    expect(result.current.sessions).toEqual([])
 
     await advance(120_000)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -191,15 +245,14 @@ describe('useDockerSync', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const signal = fetchMock.mock.calls[0][1]
 
-    act(() => result.current.stop())
-    expect(result.current.target).toBeNull()
-    expect(result.current.status).toBe('waiting')
+    stop(result)
+    expect(result.current.sessions).toEqual([])
     expect(signal?.aborted).toBe(true)
 
     await act(async () => {
       resolve(manifest())
     })
-    expect(result.current.status).toBe('waiting')
+    expect(result.current.sessions).toEqual([])
     expect(nodeCount()).toBe(1)
   })
 
@@ -209,12 +262,12 @@ describe('useDockerSync', () => {
 
     start(result)
     await advance(60_000)
-    expect(result.current.status).toBe('offline')
+    expect(statusOf(result)).toBe('offline')
     expect(nodeCount()).toBe(1)
 
     fetchMock.mockResolvedValue(manifest())
     await advance(60_000)
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
     expect(nodeCount()).toBe(2)
   })
 
@@ -224,12 +277,12 @@ describe('useDockerSync', () => {
 
     start(result)
     await advance(60_000)
-    expect(result.current.status).toBe('empty')
+    expect(statusOf(result)).toBe('empty')
     expect(nodeCount()).toBe(1)
 
     fetchMock.mockResolvedValue(manifest())
     await advance(60_000)
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
     expect(nodeCount()).toBe(2)
   })
 
@@ -239,17 +292,17 @@ describe('useDockerSync', () => {
 
     start(result)
     await advance(60_000)
-    expect(result.current.status).toBe('conflict')
+    expect(statusOf(result)).toBe('conflict')
     expect(nodeCount()).toBe(1)
 
     fetchMock.mockResolvedValueOnce(manifest([web, { ...web, id: 'c2' }]))
     await advance(60_000)
-    expect(result.current.status).toBe('conflict')
+    expect(statusOf(result)).toBe('conflict')
     expect(nodeCount()).toBe(1)
 
     fetchMock.mockResolvedValue(manifest())
     await advance(60_000)
-    expect(result.current.status).toBe('ok')
+    expect(statusOf(result)).toBe('ok')
     expect(nodeCount()).toBe(2)
   })
 
@@ -260,5 +313,123 @@ describe('useDockerSync', () => {
     unmount()
     await advance(120_000)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('syncs two hosts on independent clocks and keeps one running after the other stops', async () => {
+    useCanvasStore.getState().loadCanvas([hostNode(), hostNode(HOST_2_ID)], [])
+    fetchMock.mockImplementation((source) => Promise.resolve(route(source)))
+    const { result } = renderSync()
+
+    start(result, TARGET)
+    start(result, TARGET_2)
+
+    await advance(60_000)
+    expect(callsFor('lab')).toBe(1)
+    expect(callsFor('backup')).toBe(1)
+    expect(statusOf(result, HOST_ID)).toBe('ok')
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+    expect(nodeCount()).toBe(4)
+
+    stop(result, HOST_ID)
+    expect(result.current.sessions.map((session) => session.hostId)).toEqual([HOST_2_ID])
+
+    await advance(60_000)
+    expect(callsFor('lab')).toBe(1)
+    expect(callsFor('backup')).toBe(2)
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+    expect(nodeCount()).toBe(4)
+
+    stop(result)
+    await advance(60_000)
+    expect(callsFor('backup')).toBe(2)
+    expect(result.current.sessions).toEqual([])
+  })
+
+  it('keeps the other host successful while one host is offline', async () => {
+    useCanvasStore.getState().loadCanvas([hostNode(), hostNode(HOST_2_ID)], [])
+    fetchMock.mockImplementation((source) =>
+      source === 'lab'
+        ? Promise.reject(new Error('offline'))
+        : Promise.resolve(manifest([db], 'backup')),
+    )
+    const { result } = renderSync()
+
+    start(result, TARGET)
+    start(result, TARGET_2)
+
+    await advance(60_000)
+    expect(statusOf(result, HOST_ID)).toBe('offline')
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+    expect(nodeCount()).toBe(3)
+
+    fetchMock.mockImplementation((source) => Promise.resolve(route(source)))
+    await advance(60_000)
+    expect(statusOf(result, HOST_ID)).toBe('ok')
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+    expect(nodeCount()).toBe(4)
+  })
+
+  it('ends only the rebound host and ignores its late response', async () => {
+    useCanvasStore.getState().loadCanvas([hostNode(), hostNode(HOST_2_ID)], [])
+    let resolveLab!: (value: ContainerManifest) => void
+    fetchMock.mockImplementation((source) =>
+      source === 'lab'
+        ? new Promise<ContainerManifest>((done) => {
+            resolveLab = done
+          })
+        : Promise.resolve(manifest([db], 'backup')),
+    )
+    const { result } = renderSync()
+
+    start(result, TARGET)
+    start(result, TARGET_2)
+    await advance(60_000)
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+    const labSignal = fetchMock.mock.calls.find(([source]) => source === 'lab')?.[1]
+
+    bindHost(HOST_ID, 'other')
+    expect(result.current.sessions.map((session) => session.hostId)).toEqual([HOST_2_ID])
+    expect(labSignal?.aborted).toBe(true)
+
+    await act(async () => {
+      resolveLab(manifest())
+    })
+    expect(nodeCount()).toBe(3)
+    expect(useCanvasStore.getState().nodes.some((node) => node.data.label === 'web')).toBe(false)
+
+    await advance(60_000)
+    expect(callsFor('lab')).toBe(1)
+    expect(callsFor('backup')).toBe(2)
+    expect(statusOf(result, HOST_2_ID)).toBe('ok')
+  })
+
+  it('restarts one host on a new source without letting the old response land', async () => {
+    let resolveOld!: (value: ContainerManifest) => void
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<ContainerManifest>((done) => {
+          resolveOld = done
+        }),
+    )
+    fetchMock.mockResolvedValue(manifest([], 'demo'))
+    const { result } = renderSync()
+
+    start(result, TARGET)
+    await advance(60_000)
+    const oldSignal = fetchMock.mock.calls[0][1]
+
+    start(result, { hostId: HOST_ID, source: 'demo' })
+    expect(sessionOf(result)).toMatchObject({ hostId: HOST_ID, source: 'demo', status: 'waiting' })
+    expect(oldSignal?.aborted).toBe(true)
+
+    await act(async () => {
+      resolveOld(manifest([web], 'lab'))
+    })
+    expect(nodeCount()).toBe(1)
+
+    await advance(60_000)
+    expect(callsFor('demo')).toBe(1)
+    expect(statusOf(result)).toBe('empty')
+    expect(nodeCount()).toBe(1)
   })
 })

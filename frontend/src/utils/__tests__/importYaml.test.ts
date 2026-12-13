@@ -376,7 +376,7 @@ describe('parseYamlToCanvas', () => {
     expect(added.position.x).toBeGreaterThan(100)
   })
 
-  it('keeps new children at their parent-relative coordinates', () => {
+  it('places new children inside the parent, below its title', () => {
     const existing: Node<NodeData>[] = [{
       id: 'old', type: 'server', position: { x: -200, y: -100 }, width: 240,
       data: { label: 'Old', type: 'server', status: 'online', services: [] },
@@ -398,9 +398,166 @@ describe('parseYamlToCanvas', () => {
 
     expect(old.position).toEqual({ x: -200, y: -100 })
     expect(vm.parentId).toBe(host.id)
-    expect(vm.position).toEqual({ x: 0, y: 0 })
+    // Parent-relative, with a title-sized inset instead of the old (0,0) stack.
+    expect(vm.position.x).toBeGreaterThan(0)
+    expect(vm.position.y).toBeGreaterThan(0)
+    expect(vm.position.x + (vm.width ?? 0)).toBeLessThanOrEqual(host.width!)
+    expect(vm.position.y).toBeLessThan(host.height!)
+    expect(host.data.container_mode).toBe(true)
+    // React Flow needs the parent before its child.
+    expect(nodes.findIndex((n) => n.id === host.id))
+      .toBeLessThan(nodes.findIndex((n) => n.id === vm.id))
     // The host moves right of the old node's right edge (40), the child does not.
     expect(host.position.x).toBeGreaterThan(40)
+  })
+
+  it('places Proxmox → VM → container from the inside out', () => {
+    const yaml = `
+- nodeType: docker_container
+  label: "App"
+  parent:
+    label: "Guest"
+    linkType: virtual
+- nodeType: vm
+  label: "Guest"
+  parent:
+    label: "PVE"
+    linkType: virtual
+- nodeType: proxmox
+  label: "PVE"
+`
+
+    const { nodes } = parseYamlToCanvas(yaml, empty, emptyEdges)
+    const pve = nodes.find((n) => n.data.label === 'PVE')!
+    const guest = nodes.find((n) => n.data.label === 'Guest')!
+    const app = nodes.find((n) => n.data.label === 'App')!
+
+    expect(pve.data.container_mode).toBe(true)
+    expect(guest.data.container_mode).toBe(true)
+    expect(app.data.container_mode).toBeUndefined()
+
+    // Every child sits inside its own parent, clear of the parent's header.
+    expect(guest.position.x).toBeGreaterThan(0)
+    expect(guest.position.y).toBeGreaterThan(0)
+    expect(guest.position.x + guest.width!).toBeLessThanOrEqual(pve.width!)
+    expect(guest.position.y).toBeLessThan(pve.height!)
+
+    expect(app.position.x).toBeGreaterThan(0)
+    expect(app.position.y).toBeGreaterThan(0)
+    expect(app.position.x + app.width!).toBeLessThanOrEqual(guest.width!)
+    expect(app.position.y).toBeLessThan(guest.height!)
+
+    expect(nodes.findIndex((n) => n.id === pve.id))
+      .toBeLessThan(nodes.findIndex((n) => n.id === guest.id))
+    expect(nodes.findIndex((n) => n.id === guest.id))
+      .toBeLessThan(nodes.findIndex((n) => n.id === app.id))
+  })
+
+  it('appends new nested children without moving existing ones', () => {
+    const firstYaml = `
+- nodeType: proxmox
+  label: "PVE"
+- nodeType: vm
+  label: "Guest"
+  parent:
+    label: "PVE"
+    linkType: virtual
+`
+    const first = parseYamlToCanvas(firstYaml, empty, emptyEdges)
+    const pveBefore = first.nodes.find((n) => n.data.label === 'PVE')!
+    const guestBefore = first.nodes.find((n) => n.data.label === 'Guest')!
+    const pvePosition = { ...pveBefore.position }
+
+    const secondYaml = `
+- nodeType: proxmox
+  label: "PVE"
+- nodeType: vm
+  label: "Guest"
+  parent:
+    label: "PVE"
+    linkType: virtual
+- nodeType: lxc
+  label: "LXC"
+  parent:
+    label: "PVE"
+    linkType: virtual
+- nodeType: docker_container
+  label: "App"
+  parent:
+    label: "LXC"
+    linkType: virtual
+`
+    const second = parseYamlToCanvas(secondYaml, first.nodes, first.edges)
+    const pve = second.nodes.find((n) => n.data.label === 'PVE')!
+    const guest = second.nodes.find((n) => n.data.label === 'Guest')!
+    const lxc = second.nodes.find((n) => n.data.label === 'LXC')!
+    const app = second.nodes.find((n) => n.data.label === 'App')!
+
+    expect(second.imported).toBe(2)
+    expect(pve.position).toEqual(pvePosition)
+    expect(guest.position).toEqual(guestBefore.position)
+    // The new sibling starts below the saved guest instead of covering it.
+    expect(lxc.position.y).toBeGreaterThanOrEqual(guest.position.y + (guest.height ?? 0))
+    expect(lxc.data.container_mode).toBe(true)
+    expect(app.position.x).toBeGreaterThan(0)
+    expect(app.position.y).toBeGreaterThan(0)
+    expect(second.nodes.findIndex((n) => n.id === lxc.id))
+      .toBeLessThan(second.nodes.findIndex((n) => n.id === app.id))
+  })
+
+  it('keeps a nested tree untouched on a repeated import', () => {
+    const yaml = `
+- nodeType: proxmox
+  label: "PVE"
+- nodeType: vm
+  label: "Guest"
+  parent:
+    label: "PVE"
+    linkType: virtual
+- nodeType: docker_container
+  label: "App"
+  parent:
+    label: "Guest"
+    linkType: virtual
+`
+    const first = parseYamlToCanvas(yaml, empty, emptyEdges)
+    const before = new Map(first.nodes.map((node) => [node.id, { ...node.position }]))
+
+    const second = parseYamlToCanvas(yaml, first.nodes, first.edges)
+
+    expect(second.imported).toBe(0)
+    expect(second.nodes).toBe(first.nodes)
+    expect(second.edges).toBe(first.edges)
+    for (const node of second.nodes) {
+      expect(node.position).toEqual(before.get(node.id))
+    }
+  })
+
+  it('carefully skips a parent cycle instead of nesting it', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const yaml = `
+- nodeType: vm
+  label: "A"
+  parent:
+    label: "B"
+    linkType: virtual
+- nodeType: vm
+  label: "B"
+  parent:
+    label: "A"
+    linkType: virtual
+`
+    const { nodes, edges } = parseYamlToCanvas(yaml, empty, emptyEdges)
+    const a = nodes.find((n) => n.data.label === 'A')!
+    const b = nodes.find((n) => n.data.label === 'B')!
+    expect(nodes).toHaveLength(2)
+    // One edge is dropped: React Flow cannot draw a two-node parent loop.
+    expect(edges).toHaveLength(1)
+    expect([a.data.parent_id, b.data.parent_id].filter(Boolean)).toHaveLength(1)
+    expect(nodes.findIndex((n) => n.id === a.id))
+      .toBeLessThan(nodes.findIndex((n) => n.id === b.id))
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('cycle'))
+    warnSpy.mockRestore()
   })
 
   it('throws on invalid YAML', () => {

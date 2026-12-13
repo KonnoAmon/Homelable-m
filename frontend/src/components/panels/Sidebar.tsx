@@ -22,6 +22,9 @@ import { useLocale, useLocaleStore } from '@/lib/locale'
 import { sidebarMessages } from '@/i18n/sidebar'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
+// Homelable-m builds are published from its own branch, not upstream tags.
+const REPO_URL = 'https://github.com/KonnoAmon/Homelable-m'
+const MAIN_COMMITS_URL = `${REPO_URL}/commits/homelable-m/main`
 
 interface SidebarProps {
   onAddNode: () => void
@@ -475,7 +478,7 @@ function VersionBadge() {
     <div className="px-3 py-2 border-t border-border flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
         <a
-          href={`https://github.com/Pouzor/homelable/releases/tag/v${current}`}
+          href={REPO_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
@@ -484,7 +487,7 @@ function VersionBadge() {
         </a>
         <span className="text-[11px] text-muted-foreground">-</span>
         <a
-          href="https://homelable.net/changelog/"
+          href={MAIN_COMMITS_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="text-[11px] text-primary hover:text-primary/80 transition-colors"
@@ -492,6 +495,7 @@ function VersionBadge() {
           {t.changelog}
         </a>
       </div>
+      <span className="text-[10px] text-muted-foreground/80">{t.baselineVersion}</span>
       {hasUpdate && latest && (
         <a
           href={latest.url.startsWith('https://') ? latest.url : '#'}

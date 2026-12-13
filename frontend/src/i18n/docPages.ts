@@ -54,7 +54,7 @@ const en = {
   // Standalone mode
   needsBackendTitle: 'Documentation needs the backend',
   needsBackendBody:
-    'Standalone mode keeps canvases in the browser and has nowhere to store documents or search them. Run Homelable with its API to use this section.',
+    'Standalone mode keeps canvases in the browser and has nowhere to store documents or search them. Run Homelable-m with its API to use this section.',
 
   // Actions and feedback
   discardUnsaved: 'Discard the unsaved changes to this document?',
@@ -172,7 +172,7 @@ const zhCN: typeof en = {
   // Standalone mode
   needsBackendTitle: '文档功能需要后端',
   needsBackendBody:
-    '独立模式只把画布保存在浏览器中，无法存储或搜索文档。请使用带 API 的 Homelable 来访问此部分。',
+    '独立模式只把画布保存在浏览器中，无法存储或搜索文档。请使用带 API 的 Homelable-m 来访问此部分。',
 
   // Actions and feedback
   discardUnsaved: '放弃对此文档未保存的更改？',

@@ -46,7 +46,7 @@ const en = {
   walkthroughFinish: 'Finish',
   walkthroughSteps: {
     welcome: {
-      title: 'Welcome to Homelable',
+      title: 'Welcome to Homelable-m',
       body: 'Take a quick tour of the main features : scanning your network, managing devices, and building your canvas. You can skip anytime and restart later from Settings.',
     },
     scan: {
@@ -104,7 +104,7 @@ const en = {
     end: {
       title: "You're all set",
       body: "That's the tour! Build your map, save it, and share a read-only view. In full mode you also get network scanning, a device inventory, and Zigbee / Z-Wave / Proxmox / UniFi import. Have a question or an idea?",
-      linkLabel: 'Ask on GitHub',
+      linkLabel: 'Open on GitHub',
     },
   },
 }
@@ -157,7 +157,7 @@ const zhCN: typeof en = {
   walkthroughFinish: '完成',
   walkthroughSteps: {
     welcome: {
-      title: '欢迎使用 Homelable',
+      title: '欢迎使用 Homelable-m',
       body: '快速了解主要功能：扫描网络、管理设备、搭建画布。随时可以跳过，之后也能在设置中重新开始。',
     },
     scan: {
@@ -215,7 +215,7 @@ const zhCN: typeof en = {
     end: {
       title: '一切就绪',
       body: '引导到此结束！搭建你的地图、保存并分享只读视图。完整模式还提供网络扫描、设备清单以及 Zigbee / Z-Wave / Proxmox / UniFi 导入。有问题或想法？',
-      linkLabel: '在 GitHub 上提问',
+      linkLabel: '在 GitHub 上查看',
     },
   },
 }

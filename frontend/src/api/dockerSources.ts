@@ -4,11 +4,12 @@ import {
   type ContainerManifest,
 } from '@/utils/containerManifest'
 import sample from '@/data/containers.example.json?raw'
+import edgeSample from '@/data/containers.edge.example.json?raw'
 
 /**
  * Self-hosted builds read the administrator-configured Docker sources through
- * the backend. The local `dev:demo` build has no backend, so it offers one
- * clearly-marked simulated source backed by the fictional sample file. An
+ * the backend. The local `dev:demo` build has no backend, so it offers two
+ * clearly-marked simulated sources backed by fictional sample files. An
  * ordinary standalone build (the upstream demo) has no source at all.
  */
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
@@ -17,7 +18,11 @@ const LOCAL_DEMO = STANDALONE && import.meta.env.MODE === 'homelable-m'
 export const dockerSourcesAvailable = !STANDALONE || LOCAL_DEMO
 export const dockerSourcesDemo = LOCAL_DEMO
 
-const DEMO_SOURCE = 'demo'
+/** Explicit allow-list: an unknown key is rejected, never remapped to `demo`. */
+const DEMO_MANIFESTS = new Map<string, string>([
+  ['demo', sample],
+  ['demo-edge', edgeSample],
+])
 
 /**
  * A proxy that accepts the connection but never answers must not block the
@@ -27,7 +32,7 @@ const REQUEST_TIMEOUT_MS = 25_000
 
 /** Source keys are opaque configuration names; the URL never reaches the UI. */
 export async function listDockerSources(signal?: AbortSignal): Promise<string[]> {
-  if (dockerSourcesDemo) return [DEMO_SOURCE]
+  if (dockerSourcesDemo) return [...DEMO_MANIFESTS.keys()]
   if (!dockerSourcesAvailable) return []
   const res = await api.get<{ sources: string[] }>('/docker/sources', {
     signal,
@@ -54,8 +59,9 @@ export async function fetchDockerManifest(
   if (dockerSourcesDemo) {
     // Explicitly local, fictional data. It is never treated as a verified
     // remote source and never talks to the network.
-    if (source !== DEMO_SOURCE) throw new Error('Unknown demo source')
-    return assertSource(parseContainerManifest(sample), source)
+    const manifestText = DEMO_MANIFESTS.get(source)
+    if (manifestText === undefined) throw new Error('Unknown demo source')
+    return assertSource(parseContainerManifest(manifestText), source)
   }
 
   if (!dockerSourcesAvailable) throw new Error('Docker sources are unavailable')

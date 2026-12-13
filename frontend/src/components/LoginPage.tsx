@@ -9,11 +9,11 @@ import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
 import { API_BASE_URL, resolveServerPath } from '@/utils/basePath'
 import { getLocale, useLocale, useLocaleStore } from '@/lib/locale'
-import { entryMessages } from '@/i18n/entry'
+import { authMessages } from '@/i18n/auth'
 
 export function LoginPage() {
   const locale = useLocale()
-  const t = entryMessages[locale]
+  const t = authMessages[locale]
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -29,7 +29,7 @@ export function LoginPage() {
       login(res.data.access_token)
     } catch (err: unknown) {
       const hasResponse = err && typeof err === 'object' && 'response' in err
-      const messages = entryMessages[getLocale()]
+      const messages = authMessages[getLocale()]
       setError(hasResponse ? messages.invalidCredentials : messages.serverUnreachable)
     } finally {
       setLoading(false)
@@ -63,8 +63,8 @@ export function LoginPage() {
           <Logo size={64} showText={false} />
           <div className="text-center">
             <h1 className="text-xl font-semibold tracking-tight">
-              <span className="text-foreground">Home</span>
-              <span className="text-primary">lable</span>
+              <span className="text-foreground">{t.brandLead}</span>
+              <span className="text-primary">{t.brandSuffix}</span>
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">{t.appTagline}</p>
           </div>
@@ -116,7 +116,7 @@ export function LoginPage() {
             </form>
 
             <p className="text-center text-[10px] text-muted-foreground/40 mt-4">
-              {t.credentialsInEnv} <span className="font-mono">.env</span>{t.credentialsInEnvSuffix}
+              {t.loginHint}
             </p>
           </>
         )}

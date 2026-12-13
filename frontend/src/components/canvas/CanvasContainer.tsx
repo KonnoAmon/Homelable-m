@@ -19,9 +19,14 @@ import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import { useLocale } from '@/lib/locale'
 import { controlsMessages } from '@/i18n/controls'
+import { deploymentCanvasMessages } from '@/i18n/deploymentCanvas'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { computeCollapseInfo, rewireEdgesForCollapse } from '@/utils/collapseFilter'
+import {
+  layerVisibility,
+  type DeploymentLayer,
+} from '@/utils/deploymentLayers'
 import {
   buildPurposeOptions,
   computePurposeFilter,
@@ -34,6 +39,7 @@ import { nodeTypes } from './nodes/nodeTypes'
 import { edgeTypes } from './edges/edgeTypes'
 import { SearchBar } from './SearchBar'
 import { PurposeFilter } from './PurposeFilter'
+import { DeploymentNavigator } from './DeploymentNavigator'
 import { AlignmentGuides } from './AlignmentGuides'
 import { FloorMapLayer } from './FloorMapLayer'
 import { useAlignmentGuides } from '@/hooks/useAlignmentGuides'
@@ -53,13 +59,54 @@ interface CanvasContainerProps {
   onOpenInventory?: (deviceId: string) => void
 }
 
+const DEFAULT_NODE_WIDTH = 200
+const DEFAULT_NODE_HEIGHT = 80
+
+/**
+ * Sum the parent chain so a nested node centres where it is actually drawn.
+ * React Flow stores a child's position relative to its parent; the deployment
+ * rows and search both need the absolute spot. A malformed parent cycle stops
+ * at the last visited node instead of looping forever.
+ */
+function absoluteNodePosition(
+  node: Node<NodeData>,
+  nodes: Node<NodeData>[],
+): { x: number; y: number } {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const walked = new Set<string>()
+  let x = 0
+  let y = 0
+  let current: Node<NodeData> | undefined = node
+  while (current && !walked.has(current.id)) {
+    walked.add(current.id)
+    x += current.position.x
+    y += current.position.y
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  return { x, y }
+}
+
 export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, onNodeDoubleClick, onNodeDragStart, onRequestAddToGroup, onRequestAddToContainer, onRequestAddToZone, onOpenInventory }: CanvasContainerProps) {
-  const t = controlsMessages[useLocale()]
+  const locale = useLocale()
+  const t = controlsMessages[locale]
+  const d = deploymentCanvasMessages[locale]
   const activeDesignId = useDesignStore((s) => s.activeDesignId)
   // The selected purpose belongs to one canvas only: keep the design id next
   // to it so switching canvases falls back to "all" even if the same purpose
   // exists on the next canvas. Null means "all purposes".
   const [purposeSelection, setPurposeSelection] = useState<{ designId: string | null; value: string } | null>(null)
+  // The deployment layer belongs to one canvas too. A switch clears it back to
+  // "all", so the next canvas never opens on the previous one's hidden subset.
+  const [layerSelection, setLayerSelection] = useState<{ designId: string | null; layer: DeploymentLayer }>({
+    designId: activeDesignId,
+    layer: 'all',
+  })
+  const layerSelectionStale = layerSelection.designId !== activeDesignId
+  if (layerSelectionStale) {
+    setLayerSelection({ designId: activeDesignId, layer: 'all' })
+  }
+  const activeLayer: DeploymentLayer = layerSelectionStale ? 'all' : layerSelection.layer
+  const [locateNotice, setLocateNotice] = useState<{ designId: string | null; message: string } | null>(null)
   const [lassoMode, setLassoMode] = useState(true)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [hoverHighlight, setHoverHighlight] = useState(readHoverHighlightSettings)
@@ -73,7 +120,7 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
     copySelectedNodes, pasteNodes,
     removeNodesFromGroup,
   } = useCanvasStore()
-  const { fitView, getViewport, screenToFlowPosition, getIntersectingNodes } = useReactFlow<Node<NodeData>>()
+  const { fitView, getViewport, screenToFlowPosition, getIntersectingNodes, setCenter } = useReactFlow<Node<NodeData>>()
 
   // Purpose focus is view-only: it never rewrites nodes, edges or history.
   const purposeOptions = useMemo(() => buildPurposeOptions(nodes), [nodes])
@@ -150,14 +197,27 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
 
   // Filter nodes and edges based on collapsed state (memoized — O(n)).
   const collapseInfo = useMemo(() => computeCollapseInfo(nodes), [nodes])
+  // Layer visibility is derived from the stored nodes only: it never rewrites
+  // nodes, edges, coordinates or collapse state. "all" keeps the old view.
+  const layerInfo = useMemo(
+    () => activeLayer === 'all' ? null : layerVisibility(nodes, activeLayer),
+    [nodes, activeLayer],
+  )
   const visibleNodes = useMemo(
-    () => nodes.filter((n) => collapseInfo.visibleIds.has(n.id)),
-    [nodes, collapseInfo],
+    () => nodes.filter((n) =>
+      collapseInfo.visibleIds.has(n.id) &&
+      (!layerInfo || layerInfo.visible.has(n.id)),
+    ),
+    [nodes, collapseInfo, layerInfo],
   )
-  const visibleEdges = useMemo(
-    () => rewireEdgesForCollapse(edges, nodes, collapseInfo.visibleIds, collapseInfo.hiddenBy),
-    [edges, nodes, collapseInfo],
-  )
+  const visibleEdges = useMemo(() => {
+    const collapsed = rewireEdgesForCollapse(edges, nodes, collapseInfo.visibleIds, collapseInfo.hiddenBy)
+    if (!layerInfo) return collapsed
+    // A layer can hide an endpoint the collapse pass kept (or rewired). Drop
+    // those edges instead of leaving a line dangling off the visible canvas.
+    const visibleIds = new Set(visibleNodes.map((n) => n.id))
+    return collapsed.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target))
+  }, [edges, nodes, collapseInfo, layerInfo, visibleNodes])
 
   // Hover highlight: dim nodes and edges not connected to the hovered node.
   const hoveredConnected = useMemo(() => {
@@ -236,6 +296,59 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
     setPurposeSelection(purpose === null ? null : { designId: activeDesignId, value: purpose })
   }, [activeDesignId])
 
+  const handleLayerChange = useCallback((layer: DeploymentLayer) => {
+    setLayerSelection({ designId: activeDesignId, layer })
+    setHoveredNodeId(null)
+    setLocateNotice(null)
+  }, [activeDesignId])
+
+  /**
+   * Deployment-tree selection: return to the complete view, drop a purpose
+   * filter that would keep the device faded, select it and centre its absolute
+   * position. A device inside a collapsed area is not un-collapsed: locate the
+   * nearest visible parent and say so, leaving the user's persisted collapse
+   * untouched. Viewport/selection changes never rewrite the canvas data.
+   */
+  const handleLocate = useCallback((id: string) => {
+    setLayerSelection({ designId: activeDesignId, layer: 'all' })
+    setPurposeSelection(null)
+    setHoveredNodeId(null)
+
+    const node = nodes.find((n) => n.id === id)
+    if (!node) {
+      setLocateNotice({ designId: activeDesignId, message: d.missingDevice })
+      return
+    }
+
+    let target: Node<NodeData> | undefined = node
+    let locatedParent = false
+    const walked = new Set<string>()
+    while (target && !collapseInfo.visibleIds.has(target.id)) {
+      if (walked.has(target.id)) {
+        target = undefined
+        break
+      }
+      walked.add(target.id)
+      const hiderId = collapseInfo.hiddenBy.get(target.id)
+      target = hiderId ? nodes.find((n) => n.id === hiderId) : undefined
+      locatedParent = true
+    }
+
+    if (!target) {
+      setLocateNotice({ designId: activeDesignId, message: d.missingDevice })
+      return
+    }
+
+    setSelectedNode(node.id)
+    const position = absoluteNodePosition(target, nodes)
+    const width = target.measured?.width ?? target.width ?? DEFAULT_NODE_WIDTH
+    const height = target.measured?.height ?? target.height ?? DEFAULT_NODE_HEIGHT
+    setCenter(position.x + width / 2, position.y + height / 2, { zoom: 1.5, duration: 500 })
+    setLocateNotice(locatedParent
+      ? { designId: activeDesignId, message: d.collapsedNotice(target.data.label || target.id) }
+      : null)
+  }, [activeDesignId, nodes, collapseInfo, setSelectedNode, setCenter, d])
+
   const onNodeClick = useCallback((e: React.MouseEvent, node: Node<NodeData>) => {
     if (e.ctrlKey || e.metaKey) {
       setSelectedNode(null)
@@ -246,6 +359,7 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
 
   const onPaneClick = useCallback(() => {
     setSelectedNode(null)
+    setLocateNotice(null)
   }, [setSelectedNode])
 
   // Every pan / zoom the user ends is remembered, so leaving the canvas and
@@ -342,6 +456,10 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
     onNodeDragStop(event, dragNode, dragNodes)
   }, [onRequestAddToGroup, onRequestAddToContainer, onRequestAddToZone, removeNodesFromGroup, nodes, getIntersectingNodes, onNodeDragStop])
 
+  const locateNoticeMessage = locateNotice && locateNotice.designId === activeDesignId
+    ? locateNotice.message
+    : null
+
   return (
     <div ref={wrapperRef} className="relative w-full h-full" style={{ background: theme.colors.canvasBackground }} onMouseMove={onMouseMove}>
       <ReactFlow
@@ -401,6 +519,31 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
         </Controls>
       </ReactFlow>
       <PurposeFilter options={purposeOptions} value={activePurpose} onChange={handlePurposeChange} />
+      <DeploymentNavigator
+        nodes={nodes}
+        layer={activeLayer}
+        onLayerChange={handleLayerChange}
+        onLocate={handleLocate}
+      />
+      {locateNoticeMessage && (
+        <div
+          role="status"
+          data-testid="deployment-locate-notice"
+          className="nodrag nowheel absolute bottom-4 left-1/2 z-[1000] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-start gap-2 rounded-md border border-border bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-md backdrop-blur-sm"
+          style={{ pointerEvents: 'all' }}
+        >
+          <span>{locateNoticeMessage}</span>
+          <button
+            type="button"
+            onClick={() => setLocateNotice(null)}
+            aria-label={d.dismissNotice}
+            title={d.dismissNotice}
+            className="shrink-0 text-muted-foreground hover:text-popover-foreground"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   )
 }

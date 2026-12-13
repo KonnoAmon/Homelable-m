@@ -5,8 +5,9 @@ import { Input } from '@/components/ui/input'
 
 import { useCanvasStore, serviceStatusKey } from '@/stores/canvasStore'
 import { STATUS_COLORS, type ServiceInfo, type ServiceStatus, type NodeData, type NodeProperty } from '@/types'
-import { useLocale } from '@/lib/locale'
+import { useLocale, type Locale } from '@/lib/locale'
 import { detailsMessages } from '@/i18n/details'
+import { nodeEditorMessages } from '@/i18n/nodeEditor'
 import { nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
 import { getServiceUrl } from '@/utils/serviceUrl'
 import { splitIps } from '@/utils/maskIp'
@@ -235,7 +236,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
         )}
         {data.mac && <DetailRow label={m.mac} value={data.mac} mono />}
         {data.os && <DetailRow label={m.os} value={data.os} />}
-        {data.check_method && <DetailRow label={m.check} value={data.check_method} mono />}
+        {data.check_method && <DetailRow label={m.check} value={checkMethodLabel(data.check_method, locale)} mono />}
         {data.last_seen && <DetailRow label={m.lastSeen} value={formatTimestamp(data.last_seen)} />}
         {data.last_scan && <DetailRow label={m.lastScan} value={formatTimestamp(data.last_scan)} />}
         {data.created_at && <DetailRow label={m.created} value={formatTimestamp(data.created_at)} />}
@@ -702,6 +703,18 @@ function mergeVisibleProperties(current: NodeProperty[], next: NodeProperty[]): 
   }
   merged.push(...incoming.slice(cursor))
   return merged
+}
+
+/**
+ * Localized label for a known check method. The stored value is never
+ * rewritten: an unknown string (older or third-party data) is shown verbatim
+ * rather than dropped from the panel.
+ */
+function checkMethodLabel(value: string, locale: Locale): string {
+  const labels = nodeEditorMessages[locale].checkMethods
+  return Object.prototype.hasOwnProperty.call(labels, value)
+    ? labels[value as keyof typeof labels]
+    : value
 }
 
 function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {

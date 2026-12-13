@@ -251,6 +251,12 @@ export interface NodeData extends Record<string, unknown> {
      * Unset means no summary line.
      */
     environment_fields?: EnvironmentField[]
+    /**
+     * Local-only binding to one configured read-only Docker source key. It
+     * belongs to this node on this canvas — never to the Device Inventory and
+     * never to YAML. Unset means no binding; binding does not start syncing.
+     */
+    docker_source?: string
     // Group rectangle extras (type === 'groupRect')
     text_color?: string
     text_position?: TextPosition

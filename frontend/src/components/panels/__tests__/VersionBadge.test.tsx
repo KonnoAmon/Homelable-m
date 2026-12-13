@@ -73,21 +73,31 @@ describe('VersionBadge', () => {
     expect(screen.getByText(`v${__APP_VERSION__}`)).toBeInTheDocument()
   })
 
-  it('links current version to its GitHub release page', () => {
+  it('links current version to the Homelable-m repository', () => {
     renderSidebar()
     const link = screen.getByText(`v${__APP_VERSION__}`).closest('a')
     expect(link).toHaveAttribute(
       'href',
-      `https://github.com/Pouzor/homelable/releases/tag/v${__APP_VERSION__}`,
+      'https://github.com/KonnoAmon/Homelable-m',
+    )
+    expect(link).toHaveAttribute('target', '_blank')
+    // The fork publishes no release tags, so never link to one.
+    expect(link?.getAttribute('href')).not.toContain('/releases/tag/')
+  })
+
+  it('links the changelog entry to the homelable-m/main commit list', () => {
+    renderSidebar()
+    const link = screen.getByText('Changelog').closest('a')
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/KonnoAmon/Homelable-m/commits/homelable-m/main',
     )
     expect(link).toHaveAttribute('target', '_blank')
   })
 
-  it('links to the public changelog next to the version', () => {
+  it('notes that the current version is the baseline', () => {
     renderSidebar()
-    const link = screen.getByText('Changelog').closest('a')
-    expect(link).toHaveAttribute('href', 'https://homelable.net/changelog/')
-    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByText('Baseline version')).toBeInTheDocument()
   })
 
   it('does not show update badge when on latest version', () => {
@@ -97,7 +107,7 @@ describe('VersionBadge', () => {
 
   it('shows update badge when a newer version is available', async () => {
     vi.mocked(useLatestRelease).mockReturnValue({
-      latest: { version: '9.9.9', url: 'https://github.com/Pouzor/homelable/releases/tag/v9.9.9' },
+      latest: { version: '9.9.9', url: 'https://github.com/KonnoAmon/Homelable-m' },
       hasUpdate: true,
     })
     renderSidebar()
@@ -106,13 +116,13 @@ describe('VersionBadge', () => {
 
   it('update badge links to the latest release URL', async () => {
     vi.mocked(useLatestRelease).mockReturnValue({
-      latest: { version: '9.9.9', url: 'https://github.com/Pouzor/homelable/releases/tag/v9.9.9' },
+      latest: { version: '9.9.9', url: 'https://github.com/KonnoAmon/Homelable-m' },
       hasUpdate: true,
     })
     renderSidebar()
     await waitFor(() => {
       const badge = screen.getByText('↑ v9.9.9 available').closest('a')
-      expect(badge).toHaveAttribute('href', 'https://github.com/Pouzor/homelable/releases/tag/v9.9.9')
+      expect(badge).toHaveAttribute('href', 'https://github.com/KonnoAmon/Homelable-m')
       expect(badge).toHaveAttribute('target', '_blank')
     })
   })
