@@ -184,7 +184,9 @@ describe('InventoryDeviceModal — view sections', () => {
     expect(screen.getByText('12 ms')).toBeInTheDocument()
   })
 
-  it('copies a technical value to the clipboard', async () => {
+  it('copies a technical value to the clipboard', async ({ onTestFinished }) => {
+    vi.stubGlobal('isSecureContext', true)
+    onTestFinished(() => vi.unstubAllGlobals())
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText } })
     render(<InventoryDeviceModal {...noop} device={makeDevice()} />)

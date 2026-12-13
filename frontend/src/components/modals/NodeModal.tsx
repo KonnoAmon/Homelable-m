@@ -1,4 +1,6 @@
 import { Fragment, createElement, useState } from 'react'
+import { DeviceCheckFields } from './DeviceCheckFields'
+import { deviceCheckForm, initialCheck } from '@/utils/deviceCheckForm'
 import modalStyles from './modal-interactive.module.css'
 import { RotateCcw, ChevronDown, Palette } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -7,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { type NodeData, type NodeType, type CheckMethod, type NodeTypeStyle } from '@/types'
+import { type NodeData, type NodeType, type NodeTypeStyle } from '@/types'
 import { useThemeStore } from '@/stores/themeStore'
 import { resolveNodeColors } from '@/utils/nodeColors'
 import { ICON_REGISTRY, NODE_TYPE_DEFAULT_ICONS, isBrandIconKey, brandIconSlug, brandIconUrl, resolveCustomIcon } from '@/utils/nodeIcons'
@@ -80,20 +82,13 @@ function CPStepper({ label, side, value, onChange }: {
   )
 }
 
-const CHECK_METHODS: CheckMethod[] = ['none', 'ping', 'http', 'https', 'tcp', 'ssh', 'prometheus', 'health']
 const CONTAINER_MODE_TYPES: NodeType[] = ['proxmox', 'vm', 'lxc', 'docker_host']
-const ZIGBEE_TYPES: NodeType[] = ['zigbee_coordinator', 'zigbee_router', 'zigbee_enddevice']
-const ZWAVE_TYPES: NodeType[] = ['zwave_coordinator', 'zwave_router', 'zwave_enddevice']
-// Mesh radio devices aren't IP-reachable, so they default to no status check.
-const MESH_TYPES: NodeType[] = [...ZIGBEE_TYPES, ...ZWAVE_TYPES]
-
 const DEFAULT_DATA: Partial<NodeData> = {
   type: 'server',
   label: '',
   hostname: '',
   ip: '',
   status: 'unknown',
-  check_method: 'ping',
   services: [],
   container_mode: false,
   custom_colors: undefined,
@@ -171,9 +166,9 @@ export function NodeModal({ open, onClose, onSubmit, initial, mode = 'add', titl
   const t = nodeEditorMessages[locale]
   const isEditing = mode === 'edit'
   const dialogTitle = title ?? (isEditing ? t.editTitle : t.addTitle)
-  const merged = { ...DEFAULT_DATA, ...initial }
-  if (MESH_TYPES.includes((merged.type ?? '') as NodeType)) merged.check_method = 'none'
-  const [form, setForm] = useState<Partial<NodeData>>(merged)
+  const [form, setForm] = useState<Partial<NodeData>>({ ...DEFAULT_DATA, ...initial })
+  const [draft, setDraft] = useState(() => initialCheck(initial ?? {}))
+  const check = deviceCheckForm(draft, form)
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const [labelError, setLabelError] = useState(false)
   // Canvas furniture: an annotation, not a device. It has no inventory row, so
@@ -217,6 +212,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, mode = 'add', titl
     const isGroupType = selectedType === 'groupRect' || selectedType === 'group'
     onSubmit({
       ...form,
+      ...check.payload,
       // Persist the resolved per-side counts so type-style defaults (and
       // untouched sliders) are baked into the node. Skipped for group types.
       ...(isGroupType ? {} : {
@@ -253,7 +249,6 @@ export function NodeModal({ open, onClose, onSubmit, initial, mode = 'add', titl
                 const t = v as NodeType
                 setForm((f) => {
                   const next: Partial<NodeData> = { ...f, type: t }
-                  if (MESH_TYPES.includes(t)) next.check_method = 'none' as CheckMethod
                   // Drop the parent only if it's no longer a valid target for the
                   // new type — keep container-mode parents (any node can nest).
                   const parent = parentCandidates.find((n) => n.id === f.parent_id)
@@ -378,39 +373,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, mode = 'add', titl
             </div>
             </div>{/* end Hostname/IP subgrid */}
 
-            <div className="grid grid-cols-2 gap-3">
-            {/* Check method — hidden for zigbee nodes (always none/online) */}
-            {!ZIGBEE_TYPES.includes((form.type ?? '') as NodeType) && (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-xs text-muted-foreground">{t.checkMethod}</Label>
-                <Select value={form.check_method ?? 'ping'} onValueChange={(v) => set('check_method', v as CheckMethod)}>
-                  <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={t.checkMethodSelector}>
-                    <SelectValue>{t.checkMethods[(form.check_method ?? 'ping') as CheckMethod]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent className="bg-secondary border-border">
-                    {CHECK_METHODS.map((m) => (
-                      <SelectItem key={m} value={m} className="text-sm">{t.checkMethods[m]}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {/* Check target — hidden for zigbee nodes, and when nothing is
-                checked (method none). The value is kept, so switching the
-                method back restores it. */}
-            {!ZIGBEE_TYPES.includes((form.type ?? '') as NodeType) && form.check_method !== 'none' && (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-xs text-muted-foreground">{t.checkTarget}</Label>
-                <Input
-                  value={form.check_target ?? ''}
-                  onChange={(e) => set('check_target', e.target.value)}
-                  placeholder={t.checkTargetPlaceholder}
-                  className={`bg-secondary border-border font-mono text-sm h-8 ${modalStyles['modal-radius']}`}
-                />
-              </div>
-            )}
-            </div>{/* end Check method/target subgrid */}
+            <DeviceCheckFields check={check} onChange={setDraft} />
 
             {/* Parent Container */}
             {(() => {

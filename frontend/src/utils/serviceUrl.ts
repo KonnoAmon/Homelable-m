@@ -30,7 +30,7 @@ function parsePort(port: string): number | undefined {
   return parsed >= 1 && parsed <= 65535 ? parsed : undefined
 }
 
-function parseHostParts(host: string): { protocol?: 'http' | 'https'; hostname: string; port?: number } | null {
+export function parseHostParts(host: string): { protocol?: 'http' | 'https'; hostname: string; port?: number } | null {
   const firstHost = splitFirstHost(host)
   if (!firstHost) return null
 
@@ -81,8 +81,16 @@ function normalizePath(path?: string): string {
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
 }
 
-function formatHostname(hostname: string): string {
+export function formatHostname(hostname: string): string {
   return hostname.includes(':') && !hostname.startsWith('[') ? `[${hostname}]` : hostname
+}
+
+export function isNonHttpPort(port: number): boolean {
+  return port === 22 || NON_HTTP_PORTS.has(port)
+}
+
+export function serviceHttpScheme(name: string, port?: number): 'http' | 'https' {
+  return /https|ssl|tls/i.test(name) || port === 443 || port === 8443 ? 'https' : 'http'
 }
 
 export function getServiceUrl(svc: ServiceInfo, host?: string): string | null {
@@ -97,16 +105,9 @@ export function getServiceUrl(svc: ServiceInfo, host?: string): string | null {
   if (!parts?.hostname) return null
 
   const effectivePort = svc.port ?? parts.port
-  if (effectivePort === 22) return null // SSH — no browser
-  if (effectivePort != null && NON_HTTP_PORTS.has(effectivePort)) return null
+  if (effectivePort != null && isNonHttpPort(effectivePort)) return null
 
-  const name = svc.service_name.toLowerCase()
-  const protocol = parts.protocol ?? (
-    name.includes('https') || name.includes('ssl') || name.includes('tls') ||
-    effectivePort === 443 || effectivePort === 8443
-      ? 'https'
-      : 'http'
-  )
+  const protocol = parts.protocol ?? serviceHttpScheme(svc.service_name, effectivePort)
   // A host override usually points at a reverse proxy, where the scanned port
   // is an internal detail that would break the public URL. Only a port typed
   // into the override itself is printed.

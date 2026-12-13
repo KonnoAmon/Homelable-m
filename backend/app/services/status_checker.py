@@ -17,9 +17,8 @@ async def check_node(check_method: str, target: str | None, ip: str | None) -> d
     if check_method == "none":
         return {"status": "online", "response_time_ms": None}
 
-    # Use only the first IP when the field contains comma-separated addresses
-    raw_ip = ip.split(",")[0].strip() if ip else None
-    host = target or raw_ip
+    # Match the editors' splitIps when an empty target follows the primary IP.
+    host = target or next((part.strip() for part in re.split(r"[,;\n]", ip or "") if part.strip()), None)
     if not host:
         return {"status": "unknown", "response_time_ms": None}
     # A target like "-O" would be read as a ping option.
@@ -40,9 +39,17 @@ async def check_node(check_method: str, target: str | None, ip: str | None) -> d
                 url = host if host.startswith("https") else f"https://{host}"
                 ok = await _http_get(url, verify=True)
             case "tcp":
-                host_part, _, port_str = host.rpartition(":")
-                port = int(port_str) if port_str.isdigit() else 80
-                ok = await _tcp_connect(host_part or host, port)
+                if host.startswith("["):
+                    # The address picker emits [IPv6]:port. Sockets need the bare literal.
+                    tcp_host, _, tcp_port = _parse_override(host)
+                    ok = await _tcp_connect(tcp_host, tcp_port if tcp_port is not None else 80)
+                elif not target and _is_ipv6(host):
+                    ok = await _tcp_connect(host, 80)
+                else:
+                    # Keep accepting previously saved unbracketed host:port targets.
+                    host_part, _, port_str = host.rpartition(":")
+                    port = int(port_str) if port_str.isdigit() else 80
+                    ok = await _tcp_connect(host_part or host, port)
             case "ssh":
                 ok = await _tcp_connect(host, 22)
             case "prometheus":

@@ -25,6 +25,11 @@ const en = {
   checkMethod: 'Check Method',
   checkMethodSelector: 'Check method selector',
   checkTarget: 'Check Target',
+  automaticCheck: (method: string) => `Auto (${method})`,
+  chooseDeviceIp: 'Choose device IP',
+  defaultIp: (ip: string) => `${ip} (default)`,
+  checkHost: 'IP or hostname',
+  checkHostPort: 'Host:port',
   checkTargetPlaceholder: 'http://...',
   checkMethods: {
     none: 'None',
@@ -101,6 +106,11 @@ const zhCN: typeof en = {
   checkMethod: '检测方式',
   checkMethodSelector: '检测方式选择器',
   checkTarget: '检测目标',
+  automaticCheck: (method: string) => `自动（${method}）`,
+  chooseDeviceIp: '选择设备 IP',
+  defaultIp: (ip: string) => `${ip}（默认）`,
+  checkHost: 'IP 或主机名',
+  checkHostPort: '主机:端口',
   checkTargetPlaceholder: 'http://...',
   checkMethods: {
     none: '无',

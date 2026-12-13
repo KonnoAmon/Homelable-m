@@ -182,7 +182,7 @@ describe('NodeModal — basics', () => {
 
   it('submits check_target', () => {
     const { onSubmit } = renderModal({ initial: BASE })
-    fireEvent.change(screen.getByPlaceholderText('http://...'), { target: { value: 'http://192.168.1.10:8080' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Check Target' }), { target: { value: 'http://192.168.1.10:8080' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect((onSubmit.mock.calls[0][0] as Partial<NodeData>).check_target).toBe('http://192.168.1.10:8080')
   })
@@ -198,7 +198,7 @@ describe('NodeModal — basics', () => {
     fireEvent.change(selects()[1], { target: { value: 'none' } })
     expect(screen.queryByText('Check Target')).toBeNull()
     fireEvent.change(selects()[1], { target: { value: 'http' } })
-    expect((screen.getByPlaceholderText('http://...') as HTMLInputElement).value).toBe('http://192.168.1.10:8080')
+    expect((screen.getByRole('textbox', { name: 'Check Target' }) as HTMLInputElement).value).toBe('http://192.168.1.10:8080')
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect((onSubmit.mock.calls[0][0] as Partial<NodeData>).check_target).toBe('http://192.168.1.10:8080')
   })

@@ -84,12 +84,27 @@ describe('InventoryDeviceModal — edit mode', () => {
     render(<InventoryDeviceModal {...noop} device={makeDevice({ label: null, type: null })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect((screen.getByDisplayValue('pve.local') as HTMLInputElement).value).toBe('pve.local')
-    expect(screen.getByDisplayValue('192.168.1.100')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('10.0.0.5, 10.0.1.5')).toHaveValue('192.168.1.100')
+    expect(screen.getByRole('textbox', { name: 'Check Target' })).toHaveValue('192.168.1.100')
 
     // The untouched type select adopts `suggested_type` rather than clearing it.
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(mockUpdatePending).toHaveBeenCalled())
     expect(mockUpdatePending.mock.calls[0][1].type).toBe('server')
+  })
+
+  it('previews the suggested device type and saves its concrete monitoring target', async () => {
+    const device = makeDevice({
+      type: null, suggested_type: 'proxmox',
+      services: [{ port: 8006, protocol: 'tcp', service_name: 'Proxmox' }],
+    })
+    render(<InventoryDeviceModal {...noop} device={device} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('textbox', { name: 'Check Target' })).toHaveValue('192.168.1.100:8006')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(mockUpdatePending).toHaveBeenCalledWith(device.id, expect.objectContaining({
+      check_method: 'tcp', check_target: '192.168.1.100:8006',
+    })))
   })
 
   it('PATCHes the edited fields and reports the saved row', async () => {
@@ -112,7 +127,7 @@ describe('InventoryDeviceModal — edit mode', () => {
   it('sends null rather than an empty string for a cleared field', async () => {
     render(<InventoryDeviceModal {...noop} device={makeDevice()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    fireEvent.change(screen.getByDisplayValue('192.168.1.100'), { target: { value: '' } })
+    fireEvent.change(screen.getByPlaceholderText('10.0.0.5, 10.0.1.5'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(mockUpdatePending).toHaveBeenCalled())

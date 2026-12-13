@@ -143,6 +143,19 @@ async def test_check_node_tcp_parses_port():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("method", "target", "ips", "address", "port"), [
+    ("tcp", "[2001:db8::7]:5001", "192.0.2.1", "2001:db8::7", 5001),
+    ("tcp", "2001:db8::7:5001", None, "2001:db8::7", 5001),
+    ("tcp", None, "2001:db8::7, 192.0.2.1", "2001:db8::7", 80),
+    ("ssh", None, ", 192.0.2.1 ; 192.0.2.2", "192.0.2.1", 22),
+])
+async def test_check_node_device_address(method, target, ips, address, port):
+    with patch("app.services.status_checker._tcp_connect", new_callable=AsyncMock, return_value=True) as connect:
+        await check_node(method, target, ips)
+    connect.assert_awaited_once_with(address, port)
+
+
+@pytest.mark.asyncio
 async def test_check_node_prometheus_appends_metrics():
     captured = {}
 

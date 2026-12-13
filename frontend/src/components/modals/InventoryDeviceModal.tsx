@@ -60,11 +60,13 @@ import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import { countPorts } from '@/utils/portSpec'
 import { serviceToForm, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
 import { copyToClipboard } from '@/utils/clipboard'
-import { type CheckMethod, type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
+import { type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
 import { getLocale, useLocale } from '@/lib/locale'
 import { inventoryEditMessages } from '@/i18n/inventoryEdit'
 import { inventoryMessages } from '@/i18n/inventory'
 import { nodeGroupLabel, nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
+import { DeviceCheckFields } from './DeviceCheckFields'
+import { type CheckDraft, deviceCheckForm, initialCheck } from '@/utils/deviceCheckForm'
 import modalStyles from './modal-interactive.module.css'
 
 // Home is `@/types` now — re-exported because most call sites import it here.
@@ -99,8 +101,6 @@ const CATEGORY_COLORS: Record<string, string> = {
   media: '#ff6e00',
   iot: '#e3b341',
 }
-
-const CHECK_METHODS: CheckMethod[] = ['ping', 'http', 'https', 'tcp', 'ssh', 'prometheus', 'health', 'none']
 
 /** Live reachability — not the pending/approved/hidden lifecycle. */
 const LIVE_META: Record<string, { color: string; label: string }> = {
@@ -235,8 +235,7 @@ interface EditForm {
   ram_gb: string
   disk_gb: string
   show_hardware: boolean
-  check_method: string
-  check_target: string
+  check: CheckDraft
 }
 
 function toForm(d: InventoryEntry): EditForm {
@@ -259,8 +258,7 @@ function toForm(d: InventoryEntry): EditForm {
     ram_gb: d.ram_gb != null ? String(d.ram_gb) : '',
     disk_gb: d.disk_gb != null ? String(d.disk_gb) : '',
     show_hardware: d.show_hardware ?? false,
-    check_method: d.check_method ?? '',
-    check_target: d.check_target ?? '',
+    check: initialCheck(d),
   }
 }
 
@@ -433,6 +431,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
   // The stored value is a machine identifier (proxmox, nas…): English shows it
   // verbatim, Chinese shows the translated node-type label.
   const typeValue = device.type ?? device.suggested_type
+  const check = deviceCheckForm(form.check, { type: form.type, ip: form.ip, services })
   const checkMethodValue = device.check_method
     ? locale === 'zh-CN'
       ? ((t.checkMethods as Record<string, string>)[device.check_method] ?? device.check_method)
@@ -530,8 +529,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
         ram_gb: numeric(form.ram_gb),
         disk_gb: numeric(form.disk_gb),
         show_hardware: form.show_hardware,
-        check_method: nullable(form.check_method) as CheckMethod | null,
-        check_target: nullable(form.check_target),
+        check_method: check.payload.check_method,
+        check_target: check.payload.check_target ?? null,
         properties,
         services,
         // Only for a device that has a front panel: sending these for one that
@@ -716,25 +715,11 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
               </div>
 
               <div className="flex flex-col gap-4 min-w-0">
-                <Section title={t.monitoring} icon={HeartPulse}>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label={t.checkMethod}>
-                      <Select value={form.check_method || undefined} onValueChange={(v) => set('check_method', (v as string | null) ?? '')}>
-                        <SelectTrigger className={`${INPUT} w-full cursor-pointer ${modalStyles['modal-interactive']}`} aria-label={t.checkMethodSelector}>
-                          <SelectValue placeholder={t.checkMethods.none} />
-                        </SelectTrigger>
-                        <SelectContent className="bg-secondary border-border">
-                          {CHECK_METHODS.map((m) => (
-                            <SelectItem key={m} value={m} className="text-sm">{t.checkMethods[m]}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label={t.checkTarget}>
-                      <Input value={form.check_target} onChange={(e) => set('check_target', e.target.value)} placeholder={t.checkTargetPlaceholder} className={`${INPUT} font-mono`} />
-                    </Field>
-                  </div>
-                </Section>
+                {check.recommended !== 'none' && (
+                  <Section title={t.monitoring} icon={HeartPulse}>
+                    <DeviceCheckFields check={check} onChange={(value) => set('check', value)} />
+                  </Section>
+                )}
 
                 <Section title={t.notes} icon={StickyNote}>
                   <Textarea
