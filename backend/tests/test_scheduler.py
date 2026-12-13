@@ -117,6 +117,7 @@ async def test_ping_fallback_marks_device_online_without_reporting_timeout_as_rt
         await session.commit()
 
     with patch("app.core.scheduler.AsyncSessionLocal", mem_db), \
+         patch("app.services.device_address.known_addresses", return_value={}), \
          patch("app.services.status_checker._ping", return_value=(False, None)), \
          patch("app.services.status_checker.arp_reachable", return_value=True) as arp, \
          patch("app.core.scheduler.broadcast_status", new_callable=AsyncMock) as broadcast:
@@ -129,6 +130,26 @@ async def test_ping_fallback_marks_device_online_without_reporting_timeout_as_rt
         assert updated.status_live == "online"
         assert updated.last_seen is not None
         assert updated.response_time_ms is None
+
+
+@pytest.mark.asyncio
+async def test_status_cycle_uses_new_lease_immediately(mem_db):
+    mac = "02:00:00:00:00:05"
+    device = _make_device(ip="192.0.2.5", mac=mac, check_method="tcp", check_target="192.0.2.5:443")
+    async with mem_db() as session:
+        session.add(device)
+        await session.commit()
+
+    with patch("app.core.scheduler.AsyncSessionLocal", mem_db), \
+         patch("app.services.device_address.settings.scanner_ranges", ["192.0.2.0/24"]), \
+         patch("app.services.device_address.known_addresses", return_value={mac: "192.0.2.7"}), \
+         patch("app.core.scheduler.check_node", return_value={"status": "online", "response_time_ms": 2}) as check:
+        await _run_status_checks()
+
+    check.assert_awaited_once_with("tcp", "192.0.2.7:443", "192.0.2.7", mac)
+    async with mem_db() as session:
+        saved = await session.get(InventoryDevice, device.id)
+        assert (saved.ip, saved.check_target, saved.status_live) == ("192.0.2.7", "192.0.2.7:443", "online")
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,8 @@ interface StatusMessage {
   /** The device that was checked. A device is checked once, however many
    *  canvases draw it. */
   device_id?: string
+  ip?: string
+  check_target?: string | null
   /** The nodes drawing that device, as the backend knew them at check time. */
   node_ids?: string[]
   status?: 'online' | 'offline' | 'pending' | 'unknown'
@@ -52,7 +54,7 @@ function targets(msg: StatusMessage): string[] {
 
 export function useStatusPolling() {
   const wsRef = useRef<WebSocket | null>(null)
-  const { setNodeStatus, notifyScanDeviceFound, setServiceStatuses } = useCanvasStore()
+  const { setNodeStatus, notifyScanDeviceFound, setServiceStatuses, applyDeviceFacts } = useCanvasStore()
   const { isAuthenticated, authMethod, token } = useAuthStore()
 
   useEffect(() => {
@@ -77,7 +79,10 @@ export function useStatusPolling() {
     ws.onmessage = (event) => {
       try {
         const msg: StatusMessage = JSON.parse(event.data)
-        if (msg.type === 'scan_device_found') {
+        if (msg.type === 'device_address' && msg.device_id && msg.ip) {
+          // Rebase server facts without marking the canvas dirty or replacing unsaved edits.
+          applyDeviceFacts(msg.device_id, { ip: msg.ip, check_target: msg.check_target ?? undefined })
+        } else if (msg.type === 'scan_device_found') {
           notifyScanDeviceFound()
         } else if (msg.type === 'service_status' && msg.services) {
           for (const nodeId of targets(msg)) setServiceStatuses(nodeId, msg.services)
@@ -107,5 +112,5 @@ export function useStatusPolling() {
       ws.close()
       wsRef.current = null
     }
-  }, [isAuthenticated, authMethod, token, setNodeStatus, notifyScanDeviceFound, setServiceStatuses])
+  }, [isAuthenticated, authMethod, token, setNodeStatus, notifyScanDeviceFound, setServiceStatuses, applyDeviceFacts])
 }

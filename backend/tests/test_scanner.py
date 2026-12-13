@@ -2013,9 +2013,7 @@ async def test_process_host_still_updates_by_ip_when_scan_has_no_mac(mem_db):
 async def test_process_host_still_updates_by_mac_when_ip_changed(mem_db):
     """A device that moves to a new IP but reports the same MAC still matches
     its existing row by MAC — DHCP moved it, it's the same physical device —
-    rather than spawning a duplicate pending row. (Note: `keep.ip = keep.ip or
-    ip` means the ip column itself isn't refreshed here; that's pre-existing
-    behavior unrelated to #466 and out of scope for this fix.)"""
+    rather than spawning a duplicate pending row or keeping its old address."""
     from app.services.scanner import DeepScanOptions, process_host
 
     async with mem_db() as session:
@@ -2037,6 +2035,7 @@ async def test_process_host_still_updates_by_mac_when_ip_changed(mem_db):
     assert len(devices) == 1
     assert devices[0].id == "d1"
     assert devices[0].mac == "aa:bb:cc:dd:ee:05"
+    assert devices[0].ip == "192.168.1.81"
 
 
 @pytest.mark.asyncio

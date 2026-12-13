@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.database import AsyncSessionLocal
 from app.db.models import InventoryDevice, Node
+from app.services.device_address import sync_known_leases
+from app.services.inventory_sync import ip_tokens
 from app.services.status_broadcast import broadcast_service_status, broadcast_status
 from app.services.status_checker import check_node, check_services
 
@@ -128,6 +130,7 @@ async def _run_status_checks() -> None:
                 )
             )
         ).scalars().all()
+        await sync_known_leases(db, list(devices))
         node_map = await _nodes_by_device(db)
         # Extract scalars while the session is open to avoid DetachedInstanceError
         checkable = [
@@ -149,10 +152,9 @@ async def _run_status_checks() -> None:
 
 def _node_host(ip: str | None, hostname: str | None) -> str | None:
     """Pick the address to probe services on: first IP, else hostname."""
-    if ip:
-        first = ip.split(",")[0].strip()
-        if first:
-            return first
+    addresses = ip_tokens(ip)
+    if addresses:
+        return addresses[0]
     return hostname or None
 
 

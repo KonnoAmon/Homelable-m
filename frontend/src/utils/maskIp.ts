@@ -34,7 +34,7 @@ export function maskIp(ip: string): string {
  */
 export function splitIps(ip: string): string[] {
   if (!ip?.trim()) return []
-  const parts = ip.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean)
+  const parts = ip.split(/[\n,，;；]+/).map((s) => s.trim()).filter(Boolean)
   return parts.filter((v, i) => parts.indexOf(v) === i)
 }
 

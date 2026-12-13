@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
@@ -46,8 +47,8 @@ def is_furniture(node_type: str | None) -> bool:
 
 
 def ip_tokens(ip: str | None) -> list[str]:
-    """Split a comma-separated ``ip`` field; identity matching compares per address."""
-    return [t.strip() for t in ip.split(",") if t.strip()] if ip else []
+    """Use the same address separators as the canvas IP editor."""
+    return [t.strip() for t in re.split(r"[,，;；\n]", ip or "") if t.strip()]
 
 
 def _blank(value: Any) -> bool:

@@ -31,6 +31,7 @@ from app.schemas.scan import (
 )
 from app.services import device_approval
 from app.services.canvas_presence import with_canvas_counts
+from app.services.check_target import retarget_check
 from app.services.device_merge import merge_devices
 from app.services.discovery_sources import add_source
 from app.services.doc_links import unlink_documents
@@ -46,6 +47,7 @@ from app.services.scanner import (
     run_device_scan,
     run_scan,
 )
+from app.services.status_broadcast import broadcast_device_address
 
 
 class MergeDevicesRequest(BaseModel):
@@ -369,6 +371,9 @@ async def update_pending(
         raise HTTPException(status_code=404, detail="Device not found")
 
     data = body.model_dump(exclude_unset=True)
+    old_ip = device.ip
+    if old_ip and data.get("ip") and data.get("check_target", device.check_target) == device.check_target:
+        data["check_target"] = retarget_check(device.check_target, old_ip, data["ip"])
     if "mac" in data:
         data["mac"] = normalize_mac(data["mac"])
     for field, value in data.items():
@@ -376,6 +381,8 @@ async def update_pending(
 
     await db.commit()
     await db.refresh(device)
+    if device.ip and device.ip != old_ip:
+        await broadcast_device_address(device.id, device.ip, device.check_target)
     return (await with_canvas_counts(db, [device]))[0]
 
 

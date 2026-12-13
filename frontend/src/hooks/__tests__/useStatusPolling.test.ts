@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/authStore'
 vi.mock('@/stores/canvasStore')
 vi.mock('@/stores/authStore')
 
+const mockApplyDeviceFacts = vi.fn()
 const mockSetNodeStatus = vi.fn()
 const mockNotifyScanDeviceFound = vi.fn()
 const mockSetServiceStatuses = vi.fn()
@@ -32,6 +33,7 @@ describe('useStatusPolling', () => {
     vi.stubGlobal('WebSocket', MockWebSocket)
 
     vi.mocked(useCanvasStore).mockReturnValue({
+      applyDeviceFacts: mockApplyDeviceFacts,
       setNodeStatus: mockSetNodeStatus,
       notifyScanDeviceFound: mockNotifyScanDeviceFound,
       setServiceStatuses: mockSetServiceStatuses,
@@ -111,6 +113,16 @@ describe('useStatusPolling', () => {
     const ws = MockWebSocket.instances[0]
     ws.onopen?.()
     expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ token: 'test-token' }))
+  })
+
+  it('applies only the changed address facts to the matching device', () => {
+    renderHook(() => useStatusPolling())
+    const ws = MockWebSocket.instances[0]
+    const update = { type: 'device_address', device_id: 'd1', ip: '192.0.2.8', check_target: '192.0.2.8:5001' }
+    ws.onmessage?.({ data: JSON.stringify(update) })
+    expect(mockApplyDeviceFacts).toHaveBeenCalledWith('d1', { ip: update.ip, check_target: update.check_target })
+    ws.onmessage?.({ data: JSON.stringify({ ...update, check_target: null }) })
+    expect(mockApplyDeviceFacts).toHaveBeenLastCalledWith('d1', { ip: update.ip, check_target: undefined })
   })
 
   it('lights up every node drawing the checked device', () => {

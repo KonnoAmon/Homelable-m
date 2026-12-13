@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from app.services.arp_status import arp_reachable
+from app.services.inventory_sync import ip_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ async def check_node(
         return {"status": "online", "response_time_ms": None}
 
     # Match the editors' splitIps when an empty target follows the primary IP.
-    addresses = [part.strip() for part in re.split(r"[,;\n]", ip or "") if part.strip()]
+    addresses = ip_tokens(ip)
     host = target or (addresses[0] if addresses else None)
     if not host:
         return {"status": "unknown", "response_time_ms": None}

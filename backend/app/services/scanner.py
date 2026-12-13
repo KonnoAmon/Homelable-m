@@ -12,11 +12,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.models import InventoryDevice, ScanRun
+from app.services.device_address import update_lease
 from app.services.device_merge import distinct_ieees, merge_devices, reconcile_duplicates
 from app.services.discovery_sources import add_source
 from app.services.fingerprint import fingerprint_ports, suggest_node_type
@@ -24,7 +25,7 @@ from app.services.http_probe import probe_open_ports
 from app.services.inventory_sync import ip_tokens, merge_services
 from app.services.mac_utils import normalize_mac
 from app.services.scan_progress import DEFAULT_HOST_TIMEOUT, ScanProgress, live_scans
-from app.services.status_broadcast import broadcast_scan_update
+from app.services.status_broadcast import broadcast_device_address, broadcast_scan_update
 
 logger = logging.getLogger(__name__)
 
@@ -304,7 +305,7 @@ async def _ping_sweep(target: str, run_id: str | None = None) -> dict[str, dict[
                 "[Phase 1] %s  mac=%s  hostname=%s  (ARP cache only)",
                 ip, host.get("mac") or "n/a", host.get("hostname") or "n/a",
             )
-            alive[ip] = host
+            alive[ip] = {**host, "_cache_only": True}
 
     return alive
 
@@ -721,7 +722,12 @@ async def process_host(
     # `contains` only narrows — "10.0.0.4" is a substring of "10.0.0.40".
     match_cond = [InventoryDevice.ip.contains(ip)]
     if norm_mac:
-        match_cond.append(InventoryDevice.mac == norm_mac)
+        # Older rows may contain upper-case, dashed, or unpadded octets. An
+        # address change removes the IP match that used to find those rows.
+        match_cond.extend([
+            func.lower(func.replace(InventoryDevice.mac, "-", ":")) == norm_mac,
+            func.length(InventoryDevice.mac) < 17,
+        ])
     candidates = (await db.execute(
         select(InventoryDevice)
         .where(or_(*match_cond), InventoryDevice.status != "hidden")
@@ -738,12 +744,24 @@ async def process_host(
         )
     ]
 
+    moved = None
     if existing_rows:
         keep, dups = _collapse_targets(existing_rows)
         # Merge, not delete: foreign keys are off, so references must be re-pointed.
         if dups:
             await merge_devices(db, keep, dups)
-        keep.ip = keep.ip or ip  # fill an IP a Proxmox import lacked
+        # Cache-only sightings can outlive a DHCP lease. The periodic checker
+        # independently reconciles current REACHABLE entries for quiet hosts.
+        if not keep.ip:
+            keep.ip = ip
+            moved = (keep.id, ip, keep.check_target)
+        elif (
+            norm_mac and ip not in ip_tokens(keep.ip)
+            and not host.get("_cache_only") and not host.get("_scan_failed")
+            and not host.get("_timed_out") and not host.get("_ambiguous_mac")
+            and await update_lease(db, keep, norm_mac, ip)
+        ):
+            moved = (keep.id, ip, keep.check_target)
         keep.mac = norm_mac or keep.mac
         keep.hostname = host.get("hostname") or keep.hostname
         keep.os = host.get("os") or keep.os
@@ -771,6 +789,8 @@ async def process_host(
         outcome = "created"
 
     await db.commit()
+    if moved:
+        await broadcast_device_address(*moved)
     return outcome
 
 
@@ -851,7 +871,13 @@ async def run_scan(
             if progress.stage == "discovery":  # simulated scan without per-host workers
                 progress.total = progress.completed = len(hosts)
             progress.stage = "saving"
+            sightings: dict[str, set[str]] = {}
             for host in hosts:
+                if mac := normalize_mac(host.get("mac")):
+                    sightings.setdefault(mac, set()).add(host["ip"])
+            for host in hosts:
+                if len(sightings.get(normalize_mac(host.get("mac")) or "", ())) > 1:
+                    host["_ambiguous_mac"] = True
                 if _is_cancelled(run_id):
                     break
                 nmap_ips.add(host["ip"])

@@ -43,6 +43,10 @@ describe('maskIp', () => {
 })
 
 describe('splitIps', () => {
+  it('recognizes full-width separators in the address editor', () => {
+    expect(splitIps('192.0.2.1，192.0.2.2；192.0.2.3')).toEqual(['192.0.2.1', '192.0.2.2', '192.0.2.3'])
+  })
+
   it('returns array of trimmed IPs', () => {
     expect(splitIps('192.168.1.1, 2001:db8::1')).toEqual(['192.168.1.1', '2001:db8::1'])
   })

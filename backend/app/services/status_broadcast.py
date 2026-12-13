@@ -50,6 +50,16 @@ async def broadcast_status(
     }))
 
 
+async def broadcast_device_address(device_id: str, ip: str, check_target: str | None) -> None:
+    """Notify connected canvases only after the inventory transaction commits."""
+    await _broadcast(json.dumps({
+        "type": "device_address",
+        "device_id": device_id,
+        "ip": ip,
+        "check_target": check_target,
+    }))
+
+
 async def broadcast_service_status(
     device_id: str, node_ids: list[str], services: list[dict[str, object]], checked_at: str
 ) -> None:
