@@ -32,10 +32,39 @@ const en = {
     const rem = s % 60
     if (m < 60) return rem ? `${m}m ${rem}s` : `${m}m`
     const h = Math.floor(m / 60)
-    return `${h}h ${m % 60}m`
+    return `${h}h ${m % 60}m ${rem}s`
   },
   devices: 'Devices',
   ranges: 'Ranges: ',
+  newDevices: (count: number) => `${count} new`,
+  unprocessedBatches: (count: number) => `${count} batches not processed`,
+  progressAria: 'Scan progress',
+  stageDiscovery: 'Discovering hosts',
+  stageScanning: 'Scanning hosts',
+  stageDeviceScanning: 'Deep scanning device',
+  stageSaving: 'Saving results',
+  stageFinishing: 'Finishing up',
+  stageDone: 'Scan complete',
+  stageCancelled: 'Scan cancelled',
+  stageError: 'Scan failed',
+  rangeProgress: (index: number, count: number) => `Range ${index} of ${count}`,
+  processed: (completed: number, total: number) =>
+    `${completed} / ${total} processed (incl. timed out)`,
+  batchProcessed: (completed: number, total: number) => `Batch ${completed} / ${total}`,
+  totalUnknown: 'Total unknown',
+  percent: (value: number) => `${value}%`,
+  timedOutCount: (count: number) => `${count} timed out`,
+  activeTitle: (count: number) => `Scanning ${count} host${count === 1 ? '' : 's'}`,
+  hostTimeout: (seconds: number) => `Host timeout ${seconds}s`,
+  hostTimeoutHint: (seconds: number) =>
+    `Remaining checks are skipped after ${seconds}s per host.`,
+  timedOutTitle: (count: number) => `Timed out (${count})`,
+  timedOutSkippedTitle: (count: number) => `Timed out / skipped (${count})`,
+  timedOutHint: (seconds: number) =>
+    `These hosts reached the ${seconds}s limit. Completed results were kept.`,
+  skippedCount: (count: number) => `Skipped: ${count} host${count === 1 ? '' : 's'}`,
+  notProcessedCount: (count: number) =>
+    `Not processed: ${count} host${count === 1 ? '' : 's'}`,
   scanFailed: (error: string) => `Scan failed: ${error}`,
   unknownError: 'unknown error',
   importWarning: (label: string, error: string) => `${label} import: ${error}`,
@@ -60,6 +89,9 @@ const en = {
   scanNow: 'Scan Now',
   addRangeFirst: 'Add at least one IP range',
   scanStartFailed: 'Failed to start scan',
+  hostTimeoutSeconds: 'Per-host timeout (seconds)',
+  hostTimeoutHelp: 'Applies to this scan only. Whole seconds, 10 to 3600. Default 300.',
+  hostTimeoutInvalid: 'Enter a whole number between 10 and 3600',
 
   deepScanTitle: (target?: string | null) => `Deep scan${target ? ` — ${target}` : ''}`,
   portRange: 'Port range',
@@ -116,10 +148,35 @@ const zhCN: typeof en = {
     const rem = s % 60
     if (m < 60) return rem ? `${m} 分 ${rem} 秒` : `${m} 分`
     const h = Math.floor(m / 60)
-    return `${h} 小时 ${m % 60} 分`
+    return `${h} 小时 ${m % 60} 分 ${rem} 秒`
   },
   devices: '设备',
   ranges: '范围：',
+  newDevices: (count) => `新增 ${count} 台`,
+  unprocessedBatches: (count) => `未处理 ${count} 批`,
+  progressAria: '扫描进度',
+  stageDiscovery: '正在发现设备',
+  stageScanning: '正在扫描设备',
+  stageDeviceScanning: '正在深度扫描设备',
+  stageSaving: '正在保存结果',
+  stageFinishing: '正在收尾',
+  stageDone: '扫描完成',
+  stageCancelled: '扫描已取消',
+  stageError: '扫描失败',
+  rangeProgress: (index, count) => `第 ${index} / ${count} 个网段`,
+  processed: (completed, total) => `已处理 ${completed} / ${total}（含超时）`,
+  batchProcessed: (completed, total) => `已处理 ${completed} / ${total} 批`,
+  totalUnknown: '总数未知',
+  percent: (value) => `${value}%`,
+  timedOutCount: (count) => `${count} 台超时`,
+  activeTitle: (count) => `正在处理 ${count} 台设备`,
+  hostTimeout: (seconds) => `单设备超时 ${seconds} 秒`,
+  hostTimeoutHint: (seconds) => `每台设备最多检查 ${seconds} 秒，超时后跳过剩余检查。`,
+  timedOutTitle: (count) => `已超时（${count}）`,
+  timedOutSkippedTitle: (count) => `超时跳过（${count}）`,
+  timedOutHint: (seconds) => `这些设备已达到 ${seconds} 秒上限，已保留完成的检查结果。`,
+  skippedCount: (count) => `已跳过 ${count} 台设备`,
+  notProcessedCount: (count) => `未处理 ${count} 台设备`,
   scanFailed: (error) => `扫描失败：${error}`,
   unknownError: '未知错误',
   importWarning: (label, error) => `${label} 导入：${error}`,
@@ -143,6 +200,9 @@ const zhCN: typeof en = {
   scanNow: '立即扫描',
   addRangeFirst: '请至少添加一个 IP 范围',
   scanStartFailed: '启动扫描失败',
+  hostTimeoutSeconds: '单设备超时（秒）',
+  hostTimeoutHelp: '仅对本次扫描生效。可填 10 至 3600 的整数，默认 300。',
+  hostTimeoutInvalid: '请输入 10 至 3600 之间的整数',
 
   deepScanTitle: (target) => `深度扫描${target ? ` — ${target}` : ''}`,
   portRange: '端口范围',

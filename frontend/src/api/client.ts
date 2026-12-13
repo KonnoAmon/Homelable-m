@@ -141,6 +141,48 @@ export interface DeepScanConfig {
 
 export type ScanConfigData = { ranges: string[] } & DeepScanConfig
 
+/** Per-scan options; the persisted defaults are saved by `saveConfig`. */
+export interface TriggerScanOptions extends Partial<DeepScanConfig> {
+  /** Per-host scan timeout for this run only, in whole seconds. */
+  host_timeout_seconds?: number
+}
+
+export type ScanProgressStage =
+  | 'discovery'
+  | 'scanning'
+  | 'saving'
+  | 'finishing'
+  | 'done'
+  | 'cancelled'
+  | 'error'
+
+/** A host currently being scanned. */
+export interface ScanActiveHost {
+  ip: string
+  label?: string | null
+  started_at: string
+}
+
+/**
+ * Live progress from a newer backend; absent on older backends and records
+ * created before progress existed. During a run the counts cover the current
+ * range (or batch, for a single-device deep scan); at the end they summarise
+ * the whole run.
+ */
+export interface ScanRunProgress {
+  stage: ScanProgressStage
+  /** 1-based index of the range being scanned. */
+  range_index: number
+  range_count: number
+  range: string
+  completed: number
+  total: number
+  active: ScanActiveHost[]
+  /** Hosts that timed out across all ranges so far. */
+  timed_out: string[]
+  host_timeout_seconds: number
+}
+
 /** A row of `scan_runs` — what `/scan/runs` and the device rescan return. */
 export interface ScanRunSummary {
   id: string
@@ -149,10 +191,13 @@ export interface ScanRunSummary {
   status: 'running' | 'done' | 'cancelled' | 'error' | 'failed'
   kind: string
   ranges: string[]
+  label?: string | null
   devices_found: number
   started_at: string
   finished_at: string | null
   error: string | null
+  /** Optional: older backends and completed records may omit it. */
+  progress?: ScanRunProgress | null
 }
 
 // A device the backend refused to place because an equivalent node already
@@ -184,7 +229,7 @@ export interface DuplicateNodeConflict {
  * follow the paths rather than the concept, so a route is easy to find.
  */
 export const scanApi = {
-  trigger: (deepScan?: Partial<DeepScanConfig>) => api.post('/scan/trigger', deepScan ?? {}),
+  trigger: (options?: TriggerScanOptions) => api.post('/scan/trigger', options ?? {}),
   pending: () => api.get('/scan/pending'),
   /** Add an inventory entry by hand, for hardware no scan can discover. */
   createPending: (data: {

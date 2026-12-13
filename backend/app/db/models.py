@@ -283,6 +283,7 @@ class ScanRun(Base):
     status: Mapped[str] = mapped_column(String, default="running")
     kind: Mapped[str] = mapped_column(String, default="ip", server_default="ip")
     ranges: Mapped[list[str]] = mapped_column(JSON, default=list)
+    progress: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # The Proxmox endpoint's name, else its host.
     label: Mapped[str | None] = mapped_column(String)
     devices_found: Mapped[int] = mapped_column(Integer, default=0)

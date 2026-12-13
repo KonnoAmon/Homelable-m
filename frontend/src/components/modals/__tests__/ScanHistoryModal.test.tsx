@@ -340,4 +340,58 @@ describe('ScanHistoryModal', () => {
       expect(toast.success).toHaveBeenCalledWith('Proxmox (lab1) import done — 9 devices')
     )
   })
+
+  it('renders live progress without confusing it with the found-device count', async () => {
+    const runningWithProgress = {
+      ...RUNNING_RUN,
+      devices_found: 2,
+      progress: {
+        stage: 'scanning',
+        range_index: 2,
+        range_count: 3,
+        range: '10.0.0.0/24',
+        completed: 40,
+        total: 254,
+        active: [
+          { ip: '10.0.0.12', label: 'nas', started_at: new Date(Date.now() - 5000).toISOString() },
+        ],
+        timed_out: ['10.0.0.44'],
+        host_timeout_seconds: 300,
+      },
+    }
+    vi.mocked(scanApi.runs).mockResolvedValue({ data: [runningWithProgress] } as never)
+    renderModal()
+
+    expect(await screen.findByText('Scanning hosts')).toBeDefined()
+    expect(screen.getByText('Range 2 of 3')).toBeDefined()
+    expect(screen.getByText('40 / 254 processed (incl. timed out)')).toBeDefined()
+    expect(screen.getByText('1 timed out')).toBeDefined()
+    expect(screen.getByText('nas')).toBeDefined()
+    // The run header still owns the new-device count; progress never replaces it.
+    expect(screen.getByText('2 new')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Stop scan' })).toBeDefined()
+  })
+
+  it('keeps skipped hosts visible on a completed run', async () => {
+    const doneWithSkips = {
+      ...DONE_RUN,
+      progress: {
+        stage: 'done',
+        range_index: 1,
+        range_count: 1,
+        range: '192.168.1.0/24',
+        completed: 250,
+        total: 254,
+        active: [],
+        timed_out: ['192.168.1.44'],
+        host_timeout_seconds: 300,
+      },
+    }
+    vi.mocked(scanApi.runs).mockResolvedValue({ data: [doneWithSkips] } as never)
+    renderModal()
+
+    expect(await screen.findByText('Scan complete')).toBeDefined()
+    expect(screen.getByText('Skipped: 4 hosts')).toBeDefined()
+    expect(screen.getByText('Timed out / skipped (1)')).toBeDefined()
+  })
 })

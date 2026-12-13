@@ -1212,7 +1212,7 @@ async def test_run_device_scan_refreshes_services_and_marks_run_done(mem_db):
 
     seen_specs = []
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         seen_specs.append(port_spec)
         # A full-range rescan is always bounded, or it never ends.
         assert bounded is True
@@ -1254,7 +1254,7 @@ async def test_run_device_scan_keeps_hand_added_services(mem_db):
         session.add(InventoryDevice(id="d1", ip="192.168.1.9", status="pending", services=[hand_added]))
         await session.commit()
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         host_dict["open_ports"] = [{"port": 22, "protocol": "tcp", "banner": "OpenSSH 9.2"}]
         return host_dict
 
@@ -1293,7 +1293,7 @@ async def test_scan_keeps_the_icon_the_user_picked_for_a_service(mem_db):
         session.add(InventoryDevice(id="d1", ip="192.168.1.9", status="approved", services=[curated]))
         await session.commit()
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         host_dict["open_ports"] = [{"port": 22, "protocol": "tcp", "banner": "OpenSSH 9.2"}]
         return host_dict
 
@@ -1337,7 +1337,7 @@ async def test_run_device_scan_keeps_the_device_own_discovery_source(mem_db):
         ))
         await session.commit()
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         host_dict["open_ports"] = [{"port": 8006, "protocol": "tcp", "banner": ""}]
         return host_dict
 
@@ -1415,7 +1415,7 @@ async def test_run_device_scan_unions_ports_across_slices(mem_db):
         session.add(InventoryDevice(id="d1", ip="192.168.1.9", status="pending", services=[]))
         await session.commit()
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         lo = int(port_spec.split("-")[0])
         if lo == 1:
             host_dict["open_ports"] = [{"port": 22, "protocol": "tcp", "banner": ""}]
@@ -1456,7 +1456,7 @@ async def test_run_device_scan_honours_a_requested_port_range(mem_db):
 
     calls = []
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         calls.append((port_spec, bounded))
         host_dict["open_ports"] = [{"port": 8096, "protocol": "tcp", "banner": ""}]
         return host_dict
@@ -1494,7 +1494,7 @@ async def test_run_device_scan_keeps_what_it_found_when_the_budget_runs_out(mem_
 
     calls = []
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         calls.append(port_spec)
         host_dict["open_ports"] = [{"port": 22, "protocol": "tcp", "banner": ""}]
         return host_dict
@@ -1869,7 +1869,7 @@ async def test_run_device_scan_scans_the_first_valid_ip(mem_db):
 
     seen_ips = []
 
-    def _scanned(host_dict, port_spec, bounded=False):
+    def _scanned(host_dict, port_spec, bounded=False, *, deadline=None):
         seen_ips.append(host_dict["ip"])
         return host_dict
 

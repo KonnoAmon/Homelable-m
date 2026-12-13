@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from app.schemas.scan import (
     InventoryDeviceCreate,
     InventoryDeviceResponse,
     InventoryDeviceUpdate,
+    ScanProgressResponse,
     ScanRunResponse,
 )
 from app.services import device_approval
@@ -34,6 +35,7 @@ from app.services.doc_links import unlink_documents
 from app.services.inventory_sync import find_device_for, ip_tokens, merge_properties, merge_services
 from app.services.mac_utils import normalize_mac
 from app.services.node_dedupe import find_duplicate_node
+from app.services.scan_progress import DEFAULT_HOST_TIMEOUT, live_scans
 from app.services.scanner import (
     DeepScanOptions,
     _valid_port_range,
@@ -91,6 +93,7 @@ class ScanConfig(BaseModel):
 class TriggerScanRequest(BaseModel):
     """Per-scan deep-scan overrides (scan dialog). None → use persisted default."""
 
+    host_timeout_seconds: int = Field(default=DEFAULT_HOST_TIMEOUT, ge=10, le=3600, strict=True)
     http_ranges: list[str] | None = None
     http_probe_enabled: bool | None = None
     verify_tls: bool | None = None
@@ -151,6 +154,7 @@ def _resolve_deep_scan(payload: TriggerScanRequest | None) -> DeepScanOptions:
     """Merge per-scan overrides over persisted settings defaults."""
     p = payload or TriggerScanRequest()
     return DeepScanOptions(
+        host_timeout_seconds=p.host_timeout_seconds,
         http_ranges=(
             p.http_ranges if p.http_ranges is not None else settings.scanner_http_ranges
         ),
@@ -272,6 +276,9 @@ async def stop_scan(
     request_cancel(run_id)
     # Flipped now: the scan may sit inside a long nmap call before it notices.
     run.status = "cancelled"
+    if progress := live_scans.get(run_id):
+        run.progress = progress.snapshot("cancelled")
+        run.devices_found = progress.devices_found
     run.finished_at = datetime.now(timezone.utc)
     await db.commit()
     return {"stopping": True}
@@ -645,10 +652,18 @@ async def ignore_device(
     return {"ignored": True}
 
 
+def _run_response(run: ScanRun) -> ScanRunResponse:
+    data = ScanRunResponse.model_validate(run)
+    if run.status == "running" and (progress := live_scans.get(run.id)):
+        data.progress = ScanProgressResponse.model_validate(progress.snapshot())
+        data.devices_found = progress.devices_found
+    return data
+
+
 @router.get("/runs", response_model=list[ScanRunResponse])
-async def list_runs(db: AsyncSession = Depends(get_db), _: str = Depends(get_current_user)) -> list[ScanRun]:
+async def list_runs(db: AsyncSession = Depends(get_db), _: str = Depends(get_current_user)) -> list[ScanRunResponse]:
     result = await db.execute(select(ScanRun).order_by(ScanRun.started_at.desc()).limit(20))
-    return list(result.scalars().all())
+    return [_run_response(run) for run in result.scalars()]
 
 
 @router.get("/runs/{run_id}", response_model=ScanRunResponse)
@@ -656,12 +671,12 @@ async def get_run(
     run_id: str,
     db: AsyncSession = Depends(get_db),
     _: str = Depends(get_current_user),
-) -> ScanRun:
+) -> ScanRunResponse:
     """One run, for a caller waiting on a scan it started (the device rescan)."""
     run = await db.get(ScanRun, run_id)
     if not run:
         raise HTTPException(status_code=404, detail="Scan run not found")
-    return run
+    return _run_response(run)
 
 
 @router.get("/config", response_model=ScanConfig)

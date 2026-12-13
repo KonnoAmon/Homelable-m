@@ -41,8 +41,8 @@ async def test_adds_label_keeping_existing_runs(legacy_engine):
     await database.init_db()
     await database.init_db()  # safe to run twice
 
-    assert "label" in await _columns(legacy_engine)
+    assert {"label", "progress"} <= await _columns(legacy_engine)
     async with legacy_engine.begin() as conn:
-        row = (await conn.exec_driver_sql("SELECT id, label FROM scan_runs")).fetchall()
-    assert [tuple(r) for r in row] == [("r1", None)]
+        row = (await conn.exec_driver_sql("SELECT id, label, progress FROM scan_runs")).fetchall()
+    assert [tuple(r) for r in row] == [("r1", None, None)]
     await legacy_engine.dispose()

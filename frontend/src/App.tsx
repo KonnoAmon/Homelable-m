@@ -697,6 +697,7 @@ export default function App() {
             onClose={() => setScanConfigOpen(false)}
             onScanNow={() => {
               toast.success(getCanvasMessages().scanStarted)
+              setScanHistoryOpen(true)
             }}
           />
         )}

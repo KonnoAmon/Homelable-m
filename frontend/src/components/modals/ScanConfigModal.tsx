@@ -22,6 +22,8 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
   const t = historyLabelsMessages[locale]
   const [ranges, setRanges] = useState<string[]>([''])
   const [saving, setSaving] = useState(false)
+  // Per-scan override only: the saved scan defaults do not carry this value.
+  const [hostTimeoutText, setHostTimeoutText] = useState('300')
 
   // Deep-scan section. Pre-filled from persisted defaults; edits here are a
   // per-scan override passed to trigger() — they do NOT change the saved defaults.
@@ -33,6 +35,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
 
   useEffect(() => {
     if (!open) return
+    setHostTimeoutText('300')
     scanApi.getConfig()
       .then((res) => {
         const d = res.data
@@ -54,19 +57,28 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
   const parseHttpRanges = () =>
     httpRangesText.split(',').map((r) => r.trim()).filter(Boolean)
 
+  const hostTimeout = Number(hostTimeoutText.trim())
+  const hostTimeoutValid =
+    /^\d+$/.test(hostTimeoutText.trim()) &&
+    Number.isInteger(hostTimeout) &&
+    hostTimeout >= 10 &&
+    hostTimeout <= 3600
+
   const handleScanNow = async () => {
     const messages = historyLabelsMessages[getLocale()]
     const cleaned = ranges.map((r) => r.trim()).filter(Boolean)
     if (cleaned.length === 0) { toast.error(messages.addRangeFirst); return }
+    if (!hostTimeoutValid) { toast.error(messages.hostTimeoutInvalid); return }
     setSaving(true)
     try {
       // Persist IP ranges; leave deep-scan defaults as configured in Options.
       await scanApi.saveConfig({ ranges: cleaned, ...deepDefaults })
-      // Per-scan deep-scan override from this dialog.
+      // Per-scan deep-scan and host-timeout overrides from this dialog.
       await scanApi.trigger({
         http_ranges: parseHttpRanges(),
         http_probe_enabled: httpProbe,
         verify_tls: verifyTls,
+        host_timeout_seconds: hostTimeout,
       })
       onScanNow()
       onClose()
@@ -79,7 +91,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="bg-popover border-border max-w-md">
+      <DialogContent className="bg-popover border-border max-w-md max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-foreground">{t.scanConfiguration}</DialogTitle>
         </DialogHeader>
@@ -121,6 +133,28 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
             >
               <Plus size={13} /> {t.addRange}
             </Button>
+          </div>
+
+          {/* Per-scan host timeout */}
+          <div className="space-y-1.5">
+            <Label htmlFor="scan-host-timeout" className="text-sm text-muted-foreground">
+              {t.hostTimeoutSeconds}
+            </Label>
+            <Input
+              id="scan-host-timeout"
+              type="number"
+              inputMode="numeric"
+              min={10}
+              max={3600}
+              step={1}
+              value={hostTimeoutText}
+              onChange={(e) => setHostTimeoutText(e.target.value)}
+              aria-invalid={!hostTimeoutValid}
+              className="font-mono text-sm bg-background border-border"
+            />
+            <p className={`text-[10px] ${hostTimeoutValid ? 'text-muted-foreground' : 'text-destructive'}`}>
+              {hostTimeoutValid ? t.hostTimeoutHelp : t.hostTimeoutInvalid}
+            </p>
           </div>
 
           {/* Deep Scan (opt-in) */}

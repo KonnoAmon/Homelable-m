@@ -272,6 +272,7 @@ async def init_db() -> None:
         with suppress(OperationalError):
             await conn.exec_driver_sql("ALTER TABLE scan_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'ip'")
         await _try_migrate(conn, "ALTER TABLE scan_runs ADD COLUMN label TEXT", label="scan_runs.label")
+        await _try_migrate(conn, "ALTER TABLE scan_runs ADD COLUMN progress JSON", label="scan_runs.progress")
         zigbee_migrations: list[tuple[str, str]] = [
             ("nodes.ieee_address", "ALTER TABLE nodes ADD COLUMN ieee_address TEXT"),
             (

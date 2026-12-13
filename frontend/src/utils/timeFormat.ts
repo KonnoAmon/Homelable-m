@@ -5,7 +5,7 @@ import { timeMessages } from '@/i18n/time'
 // suffix (naive UTC); append 'Z' when absent so the browser parses them as UTC
 // rather than local time.
 
-function toUtcIso(value: string): string {
+export function toUtcIso(value: string): string {
   return /[Zz]|[+-]\d{2}:?\d{2}$/.test(value) ? value : value + 'Z'
 }
 

@@ -219,7 +219,26 @@ class InventoryDeviceUpdate(BaseModel):
         return [p for p in v if isinstance(p, dict) and p.get("id")]
 
 
+class ActiveScanDevice(BaseModel):
+    ip: str
+    label: str | None = None
+    started_at: datetime
+
+
+class ScanProgressResponse(BaseModel):
+    stage: str
+    range_index: int
+    range_count: int
+    range: str
+    completed: int
+    total: int
+    active: list[ActiveScanDevice]
+    timed_out: list[str]
+    host_timeout_seconds: int
+
+
 class ScanRunResponse(BaseModel):
+    progress: ScanProgressResponse | None = None
     id: str
     status: str
     kind: str = "ip"

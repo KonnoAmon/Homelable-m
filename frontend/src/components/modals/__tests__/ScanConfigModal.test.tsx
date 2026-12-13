@@ -138,6 +138,7 @@ describe('ScanConfigModal', () => {
         http_ranges: ['8000-8100', '9000'],
         http_probe_enabled: true,
         verify_tls: false,
+        host_timeout_seconds: 300,
       })
     })
   })
@@ -166,6 +167,53 @@ describe('ScanConfigModal', () => {
         http_probe_enabled: true,
         verify_tls: true,
       })
+      // The per-scan host timeout must never leak into the saved defaults.
+      expect(scanApi.saveConfig).not.toHaveBeenCalledWith(
+        expect.objectContaining({ host_timeout_seconds: expect.anything() })
+      )
     })
+  })
+
+  // --- Per-scan host timeout ---
+
+  it('defaults the per-scan host timeout to 300 seconds', async () => {
+    render(<ScanConfigModal open onClose={vi.fn()} onScanNow={vi.fn()} />)
+    await screen.findByDisplayValue('192.168.1.0/24')
+    expect((screen.getByLabelText('Per-host timeout (seconds)') as HTMLInputElement).value).toBe('300')
+  })
+
+  it('passes a valid per-scan host timeout to trigger()', async () => {
+    render(<ScanConfigModal open onClose={vi.fn()} onScanNow={vi.fn()} />)
+    await screen.findByDisplayValue('192.168.1.0/24')
+    fireEvent.change(screen.getByLabelText('Per-host timeout (seconds)'), { target: { value: '600' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Now' }))
+    await waitFor(() => {
+      expect(scanApi.trigger).toHaveBeenCalledWith(
+        expect.objectContaining({ host_timeout_seconds: 600 })
+      )
+    })
+  })
+
+  it('rejects a host timeout outside 10–3600 without starting the scan', async () => {
+    render(<ScanConfigModal open onClose={vi.fn()} onScanNow={vi.fn()} />)
+    await screen.findByDisplayValue('192.168.1.0/24')
+    fireEvent.change(screen.getByLabelText('Per-host timeout (seconds)'), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Now' }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Enter a whole number between 10 and 3600')
+    })
+    expect(scanApi.saveConfig).not.toHaveBeenCalled()
+    expect(scanApi.trigger).not.toHaveBeenCalled()
+  })
+
+  it('rejects a fractional host timeout', async () => {
+    render(<ScanConfigModal open onClose={vi.fn()} onScanNow={vi.fn()} />)
+    await screen.findByDisplayValue('192.168.1.0/24')
+    fireEvent.change(screen.getByLabelText('Per-host timeout (seconds)'), { target: { value: '300.5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Now' }))
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('Enter a whole number between 10 and 3600')
+    })
+    expect(scanApi.trigger).not.toHaveBeenCalled()
   })
 })
