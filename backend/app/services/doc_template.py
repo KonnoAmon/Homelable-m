@@ -285,11 +285,17 @@ def block_rack(device: Any, *, rack: dict[str, Any] | None = None, zone_label: s
         u_height = rack.get("u_height") or 1
         span = rack.get("col_span")
         where = f"Rack **{rack['name']}**"
-        if u_start:
-            top = u_start + u_height - 1
-            where += f", U{u_start}" + (f"–U{top}" if top != u_start else "")
-        if span:
-            where += ", full width" if span >= 12 else f", {span}/12 wide"
+        if p := rack.get("physical"):
+            where += (
+                f", {p['width']} × {p['depth']} × {p['height']} mm (W × D × H)"
+                f", {p['left']} mm from the left, {p['bottom']} mm from the bottom"
+            )
+        else:
+            if u_start:
+                top = u_start + u_height - 1
+                where += f", U{u_start}" + (f"–U{top}" if top != u_start else "")
+            if span:
+                where += ", full width" if span >= 12 else f", {span}/12 wide"
         parts.append(where + ".")
     if zone_label:
         parts.append(f"Zone **{zone_label}**.")

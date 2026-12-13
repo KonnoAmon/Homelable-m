@@ -57,6 +57,7 @@ const STEEL = '#2b323c'
 const STEEL_LIGHT = '#39424f'
 const BLACK_BOX = '#1b1f26'
 const VENT = '#141922'
+const POWER_STRIP = '#596470'
 
 /** Name band used by full-width plates that keep their ports on the right. */
 const LABEL_LEFT = { x: 0.055, w: 0.24 }
@@ -204,6 +205,24 @@ export const FACEPLATES: FaceplateTemplate[] = [
       { kind: 'vents', x: 0.6, y: 0.3, w: 0.16, h: 0.4, cols: 5, rows: 2, fill: VENT },
     ],
     ports: bank({ type: 'rj45', count: 1, x: 0.8, w: 0.14, prefix: 'eth' }),
+  },
+
+  {
+    id: 'industrial-pc',
+    label: 'Fanless industrial PC',
+    kind: 'device',
+    group: 'Servers',
+    uHeight: 2,
+    colSpan: RACK_COLUMNS / 3,
+    statusLed: true,
+    labelBox: { x: 0.17, w: 0.42, y: 0.73 },
+    elements: [
+      { kind: 'panel', fill: STEEL_LIGHT, stroke: '#0d1117' },
+      { kind: 'vents', x: 0.08, y: 0.1, w: 0.84, h: 0.38, cols: 14, rows: 1, fill: VENT },
+      { kind: 'strip', x: 0.63, y: 0.52, w: 0.31, h: 0.42, fill: BLACK_BOX },
+    ],
+    ports: bank({ type: 'rj45', count: 2, x: 0.64, w: 0.29, prefix: 'eth' })
+      .map((port) => ({ ...port, y: 0.73 })),
   },
 
   // --- Network ------------------------------------------------------------
@@ -403,6 +422,38 @@ export const FACEPLATES: FaceplateTemplate[] = [
     ports: [],
   },
   {
+    id: 'ups-desktop',
+    label: 'Desktop UPS',
+    kind: 'device',
+    group: 'Power',
+    uHeight: 5,
+    colSpan: RACK_COLUMNS / 6,
+    statusLed: true,
+    labelBox: { x: 0.28, w: 0.63, y: 0.86 },
+    elements: [
+      { kind: 'panel', fill: '#252e38', stroke: '#0d1117' },
+      { kind: 'bays', x: 0.17, y: 0.12, w: 0.66, h: 0.24, cols: 1, rows: 1, fill: '#162c35' },
+      { kind: 'vents', x: 0.16, y: 0.49, w: 0.68, h: 0.25, cols: 1, rows: 5, fill: VENT },
+    ],
+    ports: [],
+  },
+  {
+    id: 'apc-bk650m2-ch',
+    label: 'APC Back-UPS BK650M2-CH',
+    kind: 'device',
+    group: 'Power',
+    uHeight: 3,
+    colSpan: RACK_COLUMNS / 2,
+    statusLed: true,
+    labelBox: { x: 0.13, w: 0.8, y: 0.22 },
+    elements: [
+      { kind: 'panel', fill: BLACK_BOX, stroke: '#0d1117' },
+      { kind: 'outlets', x: 0.07, y: 0.39, w: 0.86, h: 0.39, count: 4 },
+      { kind: 'vents', x: 0.14, y: 0.85, w: 0.72, h: 0.07, cols: 12, rows: 1, fill: VENT },
+    ],
+    ports: [],
+  },
+  {
     id: 'pdu-1u',
     label: 'PDU 1U — 8 outlets',
     kind: 'device',
@@ -414,6 +465,44 @@ export const FACEPLATES: FaceplateTemplate[] = [
     elements: [
       { kind: 'panel', fill: '#1f242c', stroke: '#0d1117' },
       { kind: 'outlets', x: 0.32, y: 0.22, w: 0.64, h: 0.56, count: 8 },
+    ],
+    ports: [],
+  },
+  {
+    id: 'power-strip',
+    label: 'Horizontal power strip — 6 outlets',
+    kind: 'device',
+    group: 'Power',
+    uHeight: 1,
+    colSpan: RACK_COLUMNS / 2,
+    statusLed: true,
+    labelBox: { x: 0.1, w: 0.25 },
+    elements: [
+      { kind: 'panel', fill: POWER_STRIP, stroke: '#0d1117' },
+      { kind: 'outlets', x: 0.38, y: 0.16, w: 0.59, h: 0.68, count: 6 },
+    ],
+    ports: [],
+  },
+  {
+    id: 'power-strip-vertical',
+    label: 'Vertical power strip — 6 outlets',
+    kind: 'device',
+    group: 'Power',
+    uHeight: 8,
+    colSpan: RACK_COLUMNS / 6,
+    statusLed: true,
+    // The renderer turns this name band along the long edge.
+    labelBox: { x: 0.15, w: 0.79, y: 0.77 },
+    elements: [
+      { kind: 'panel', fill: POWER_STRIP, stroke: '#0d1117' },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        kind: 'outlets' as const,
+        x: 0.4,
+        y: 0.075 + i * 0.145,
+        w: 0.54,
+        h: 0.125,
+        count: 1,
+      })),
     ],
     ports: [],
   },
@@ -525,6 +614,7 @@ const DEVICE_TYPE_BY_FACEPLATE: Record<string, string> = {
   'server-4u-storage': 'server',
   'sff-half': 'computer',
   'mini-third': 'computer',
+  'industrial-pc': 'computer',
   'switch-8': 'switch',
   'switch-24': 'switch',
   'switch-48': 'switch',
@@ -536,7 +626,11 @@ const DEVICE_TYPE_BY_FACEPLATE: Record<string, string> = {
   'nas-desktop-4': 'nas',
   'nas-desktop-5': 'nas',
   'ups-2u': 'ups',
+  'ups-desktop': 'ups',
+  'apc-bk650m2-ch': 'ups',
   'pdu-1u': 'pdu',
+  'power-strip': 'pdu',
+  'power-strip-vertical': 'pdu',
 }
 
 /** Null for accessories, which are rack furniture and never inventory rows. */

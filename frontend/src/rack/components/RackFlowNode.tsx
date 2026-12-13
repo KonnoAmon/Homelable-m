@@ -10,7 +10,8 @@ import {
   NUMBER_GUTTER_PX,
   RAIL_PX,
   U_PX,
-  columnWidth,
+  innerHeight,
+  mmScale,
   deviceBox,
   findSlot,
   innerWidth,
@@ -25,12 +26,41 @@ import { useRackStore, type PatchResult } from '../store'
 import { useRackPalette } from '../rackTheme'
 import { resolveDeviceStatus } from '../deviceStatus'
 import { rackViewMessages } from '@/i18n/rackView'
-import { getLocale } from '@/lib/locale'
+import { getLocale, useLocale } from '@/lib/locale'
+import { faceplateLabel } from '@/i18n/rackPorts'
+import { homeRackMessages } from '@/i18n/homeRack'
+import { estimated, initialMount, sizeLabel, usable } from '../physical'
+import type { MountSpace, Rack, RackDevice } from '@/types'
+import type { DragPayload } from './dragPayload'
 import { RACK_COLUMNS } from '@/types'
 import { Faceplate } from './Faceplate'
 import { endDrag, getDragPayload, parseDragPayload, startDrag } from './dragPayload'
 
+function physicalDrop(
+  rack: Rack, devices: RackDevice[], payload: DragPayload, x: number, y: number,
+) {
+  if (!rack.physical) return null
+  const source = payload.kind === 'device'
+    ? devices.find(d => d.id === payload.id)
+    : getFaceplate(payload.faceplateId)
+  if (!source) return null
+  const p = 'rackId' in source ? source.physical : initialMount(source.id, rack.physical)
+  if (!p) return null
+  const scale = mmScale(rack)
+  const desired = {
+    uStart: 1, colStart: 0, uHeight: source.uHeight, colSpan: source.colSpan,
+    physical: {
+      ...p,
+      left: Math.round((x - interiorLeft(rack)) / scale - p.width / 2),
+      bottom: Math.round((INTERIOR_TOP_PX + innerHeight(rack) - y) / scale - p.height / 2),
+    },
+  }
+  const slot = findSlot(rack, devices, desired, payload.kind === 'device' ? payload.id : undefined)
+  return { ...(slot ?? desired), valid: !!slot }
+}
+
 interface DropPreview {
+  physical?: MountSpace
   uStart: number
   uHeight: number
   colStart: number
@@ -46,6 +76,8 @@ function reportPatch(result: PatchResult) {
 }
 
 export function RackFlowNode({ id }: NodeProps) {
+  const locale = useLocale()
+  const home = homeRackMessages[locale]
   const palette = useRackPalette()
   const rack = useRackStore((s) => s.racks.find((r) => r.id === id))
   const devices = useRackStore((s) => s.devices)
@@ -93,12 +125,18 @@ export function RackFlowNode({ id }: NodeProps) {
       if (!payload) return
 
       const { x, y } = localPoint(e)
+      if (rack.physical) {
+        setPreview(physicalDrop(rack, devices, payload, x, y))
+        return
+      }
+      if (payload.kind === 'template') return
       const source =
         payload.kind === 'device'
           ? devices.find((d) => d.id === payload.id)
           : getFaceplate(payload.faceplateId)
       if (!source) return
 
+      if ('physical' in source && source.physical) return
       const { uHeight, colSpan } = source
       const desired = {
         uStart: Math.max(1, yToU(rack, y) - Math.floor(uHeight / 2)),
@@ -127,6 +165,31 @@ export function RackFlowNode({ id }: NodeProps) {
       if (!payload) return
 
       const { x, y } = localPoint(e)
+      if (rack.physical) {
+        const result = physicalDrop(rack, devices, payload, x, y)
+        if (!result?.valid) {
+          toast.error(result ? home.noSpace : home.different)
+          return
+        }
+        const { physical, uHeight, colSpan, colStart, uStart } = result
+        const target = { physical, uHeight, colSpan, colStart, uStart }
+        if (payload.kind === 'device') {
+          moveDevice(payload.id, rack.id, target)
+        } else if (payload.kind === 'inventory') {
+          mountFromInventory(payload.id, rack.id, target)
+        } else {
+          const mounted = mountAccessory(payload.id, rack.id, target)
+          if (mounted) useRackStore.getState().updateDevice(mounted, {
+            label: payload.id === 'shelf-1u' ? home.shelf : faceplateLabel(getFaceplate(payload.id), locale),
+          })
+        }
+        return
+      }
+      if (payload.kind === 'template' || (payload.kind === 'device' &&
+        devices.find(d => d.id === payload.id)?.physical)) {
+        toast.error(home.different)
+        return
+      }
       const col = xToCol(rack, x)
 
       if (payload.kind === 'inventory') {
@@ -146,7 +209,7 @@ export function RackFlowNode({ id }: NodeProps) {
         if (slot) moveDevice(device.id, rack.id, slot)
       }
     },
-    [rack, devices, localPoint, mountFromInventory, mountAccessory, moveDevice],
+    [rack, devices, localPoint, mountFromInventory, mountAccessory, moveDevice, home, locale],
   )
 
   if (!rack) return null
@@ -154,7 +217,8 @@ export function RackFlowNode({ id }: NodeProps) {
   const width = rackWidth(rack)
   const height = rackHeight(rack)
   const gutter = rack.style.showNumbers ? NUMBER_GUTTER_PX : 0
-  const col = columnWidth(rack)
+  const ghost = preview && deviceBox(rack, preview)
+  const space = rack.physical && usable(rack.physical)
   // The socket takes the colour of the first cable on it: a patch panel port
   // carries two, and letting the later one win made the LED flip colour when an
   // unrelated patch was added at the other end of the panel.
@@ -206,7 +270,7 @@ export function RackFlowNode({ id }: NodeProps) {
           left: interiorLeft(rack),
           top: INTERIOR_TOP_PX,
           width: innerWidth(rack),
-          height: rack.uHeight * U_PX,
+          height: innerHeight(rack),
           background: rack.style.interior,
         }}
       />
@@ -219,7 +283,7 @@ export function RackFlowNode({ id }: NodeProps) {
             left: x,
             top: INTERIOR_TOP_PX,
             width: RAIL_PX,
-            height: rack.uHeight * U_PX,
+            height: innerHeight(rack),
             background: rack.style.rail,
             backgroundImage:
               'repeating-linear-gradient(to bottom, rgba(0,0,0,0.45) 0 2px, transparent 2px 8px)',
@@ -228,7 +292,25 @@ export function RackFlowNode({ id }: NodeProps) {
       ))}
 
       {/* U number gutter + slot separators */}
-      {Array.from({ length: rack.uHeight }, (_, i) => {
+      {space && mounted.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-10 text-center text-xs"
+          style={{ color: palette.muted }}>
+          {home.layoutHint}
+        </div>
+      )}
+      {space ? Array.from({ length: Math.ceil(space.height / 50) }, (_, i) => {
+        const top = INTERIOR_TOP_PX + (space.height - i * 50) * mmScale(rack)
+        return (
+          <div key={i} className="pointer-events-none absolute" style={{ top }}>
+            {rack.style.showNumbers && (
+              <span style={{ width: gutter - 2, color: palette.muted }}
+                className="absolute -top-1.5 text-right font-mono text-[9px]">{i * 50}</span>
+            )}
+            <div style={{ marginLeft: interiorLeft(rack), width: innerWidth(rack), height: 1,
+              background: palette.muted, opacity: 0.13 }} />
+          </div>
+        )
+      }) : Array.from({ length: rack.uHeight }, (_, i) => {
         const u = rack.uHeight - i
         return (
           <div key={u}>
@@ -265,14 +347,12 @@ export function RackFlowNode({ id }: NodeProps) {
       })}
 
       {/* Drop preview */}
-      {preview && (
+      {preview && ghost && (
         <div
           style={{
             position: 'absolute',
-            left: interiorLeft(rack) + preview.colStart * col,
-            top: INTERIOR_TOP_PX + (rack.uHeight - preview.uStart - preview.uHeight + 1) * U_PX,
-            width: preview.colSpan * col,
-            height: preview.uHeight * U_PX,
+            left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height,
+            zIndex: 1,
             border: `1.5px dashed ${preview.valid ? palette.status.online : palette.status.offline}`,
             background: preview.valid ? 'rgba(57,211,83,0.12)' : 'rgba(248,81,73,0.12)',
             borderRadius: 3,
@@ -311,7 +391,7 @@ export function RackFlowNode({ id }: NodeProps) {
               height: box.height,
               cursor: cableMode ? 'default' : 'grab',
             }}
-            title={`${device.label} · ${device.uHeight}U · U${device.uStart}`}
+            title={device.physical ? `${device.label} · ${sizeLabel(device.physical)}` : `${device.label} · ${device.uHeight}U · U${device.uStart}`}
           >
             <Faceplate
               faceplateId={device.faceplateId}
@@ -346,6 +426,7 @@ export function RackFlowNode({ id }: NodeProps) {
         style={{
           position: 'absolute',
           left: gutter + 12,
+          right: 10, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
           top: 6,
           height: HEADER_PX,
           lineHeight: `${HEADER_PX}px`,
@@ -357,7 +438,9 @@ export function RackFlowNode({ id }: NodeProps) {
       >
         {rack.name}
         {rack.location && <span style={{ color: palette.muted }}> · {rack.location}</span>}
-        <span style={{ color: palette.muted }}> · {rack.uHeight}U</span>
+        <span style={{ color: palette.muted }}> · {rack.physical && space
+          ? `${sizeLabel(space)}${estimated(rack.physical) ? ' · ' + home.estimate : ''}`
+          : `${rack.uHeight}U`}</span>
       </div>
     </div>
   )

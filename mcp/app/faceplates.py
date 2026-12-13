@@ -119,6 +119,19 @@ FACEPLATES: list[dict[str, Any]] = [
         "ports": bank(type="rj45", count=1, x=0.8, w=0.14, prefix="eth"),
     },
 
+    {
+        "id": "industrial-pc",
+        "label": "Fanless industrial PC",
+        "kind": "device",
+        "group": "Servers",
+        "u_height": 2,
+        "col_span": RACK_COLUMNS // 3,
+        "ports": [
+            {**port, "y": 0.73}
+            for port in bank(type="rj45", count=2, x=0.64, w=0.29, prefix="eth")
+        ],
+    },
+
     # --- Network ------------------------------------------------------------
     {
         "id": "switch-8",
@@ -242,12 +255,49 @@ FACEPLATES: list[dict[str, Any]] = [
         "ports": [],
     },
     {
+        "id": "ups-desktop",
+        "label": "Desktop UPS",
+        "kind": "device",
+        "group": "Power",
+        "u_height": 5,
+        "col_span": RACK_COLUMNS // 6,
+        "ports": [],
+    },
+    {
+        "id": "apc-bk650m2-ch",
+        "label": "APC Back-UPS BK650M2-CH",
+        "kind": "device",
+        "group": "Power",
+        "u_height": 3,
+        "col_span": RACK_COLUMNS // 2,
+        "ports": [],
+    },
+    {
         "id": "pdu-1u",
         "label": "PDU 1U — 8 outlets",
         "kind": "device",
         "group": "Power",
         "u_height": 1,
         "col_span": RACK_COLUMNS,
+        "ports": [],
+    },
+
+    {
+        "id": "power-strip",
+        "label": "Horizontal power strip — 6 outlets",
+        "kind": "device",
+        "group": "Power",
+        "u_height": 1,
+        "col_span": RACK_COLUMNS // 2,
+        "ports": [],
+    },
+    {
+        "id": "power-strip-vertical",
+        "label": "Vertical power strip — 6 outlets",
+        "kind": "device",
+        "group": "Power",
+        "u_height": 8,
+        "col_span": RACK_COLUMNS // 6,
         "ports": [],
     },
 
@@ -331,6 +381,7 @@ DEVICE_TYPE_BY_FACEPLATE = {
     "server-4u-storage": "server",
     "sff-half": "computer",
     "mini-third": "computer",
+    "industrial-pc": "computer",
     "switch-8": "switch",
     "switch-24": "switch",
     "switch-48": "switch",
@@ -342,7 +393,11 @@ DEVICE_TYPE_BY_FACEPLATE = {
     "nas-desktop-4": "nas",
     "nas-desktop-5": "nas",
     "ups-2u": "ups",
+    "ups-desktop": "ups",
+    "apc-bk650m2-ch": "ups",
     "pdu-1u": "pdu",
+    "power-strip": "pdu",
+    "power-strip-vertical": "pdu",
 }
 
 

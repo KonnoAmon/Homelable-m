@@ -175,7 +175,7 @@ def _with_model(
 ) -> RackDeviceResponse:
     """Overlay the inventory's rack modelisation onto a mount for the response.
 
-    Geometry is global, but a rack is not: a device grown to 4U in one rack may no
+    Standard U and column sizes are shared: a device grown to 4U in one rack may no
     longer fit where it sits in another. Height and width are therefore applied
     only when they still fit at the mount's own `u_start` / `col_start` *and* the
     bigger footprint lands on no neighbour — the placement rule the canvas itself
@@ -194,6 +194,9 @@ def _with_model(
         "text_color": model["text_color"],
         "bay_color": model["bay_color"],
     }
+    if row.physical is not None:
+        return row.model_copy(update=patch)
+
     u_height = row.u_height
     if _height_fits(row.u_start, model["u_height"], rack_u_height) and not _overlaps(
         (row.u_start, model["u_height"], row.col_start, row.col_span), neighbours
@@ -272,11 +275,16 @@ async def load_racks(
     }
     mounted: list[RackDeviceResponse] = []
     for d in devices:
+        neighbours = (
+            [boxes[o.id] for o in devices if o.id != d.id and o.rack_id == d.rack_id]
+            if d.physical is None
+            else []
+        )
         placed = _with_model(
             d,
             models.get(d.device_id or ""),
             heights.get(d.rack_id),
-            [boxes[o.id] for o in devices if o.id != d.id and o.rack_id == d.rack_id],
+            neighbours,
         )
         boxes[d.id] = (placed.u_start, placed.u_height, placed.col_start, placed.col_span)
         mounted.append(placed)
@@ -344,9 +352,12 @@ async def save_racks(
         payload = device_data.model_dump()
         payload["design_id"] = body.design_id
         db_device = await _owned(db, RackDevice, device_data.id, body.design_id)
-        # The size this mount held before the save, to tell a real resize from an
-        # echo of what the load handed out. See the write-through below.
-        was = (db_device.u_height, db_device.col_span) if db_device else None
+        # Only a previous standard mount can echo a shared inventory size.
+        was = (
+            (db_device.u_height, db_device.col_span)
+            if db_device is not None and db_device.physical is None
+            else None
+        )
         if db_device:
             for field, value in payload.items():
                 setattr(db_device, field, value)
@@ -369,10 +380,11 @@ async def save_racks(
                 # legitimately hold less than the row does — and saving that back
                 # would shrink the device in every other rack. Only a size this
                 # save actually changes travels; an unchanged one is an echo.
-                if was is None or device_data.u_height != was[0]:
-                    entry.rack_u_height = device_data.u_height
-                if was is None or device_data.col_span != was[1]:
-                    entry.rack_col_span = device_data.col_span
+                if device_data.physical is None:
+                    if was is None or device_data.u_height != was[0]:
+                        entry.rack_u_height = device_data.u_height
+                    if was is None or device_data.col_span != was[1]:
+                        entry.rack_col_span = device_data.col_span
     await db.flush()  # devices must exist before cables point at them
 
     for cable_data in body.cables:

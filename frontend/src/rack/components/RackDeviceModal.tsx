@@ -27,6 +27,9 @@ import { DevicePickerModal } from './DevicePickerModal'
 import { PlateColorFields, type PlateColors } from './PlateColorFields'
 import { deviceTypeForFaceplate, getFaceplate } from '../faceplates'
 import { findSlot } from '../layout'
+import { homeRackMessages } from '@/i18n/homeRack'
+import { initialMount, nearestMount, sizeLabel } from '../physical'
+import { MountFields } from './MountFields'
 import { canFollowNode, resolveDeviceStatus } from '../deviceStatus'
 import { generateUUID } from '@/utils/uuid'
 import { useLocale, type Locale } from '@/lib/locale'
@@ -84,6 +87,8 @@ export function RackDeviceModal() {
 function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: () => void }) {
   const locale = useLocale()
   const m = rackEditMessages[locale]
+  const home = homeRackMessages[locale]
+  const selectedRack = useRackStore(s => s.selectedRackId ?? s.devices.find(d => d.id === s.selectedDeviceId)?.rackId)
   const device = useRackStore((s) => s.devices.find((d) => d.id === deviceId))
   const racks = useRackStore((s) => s.racks)
   const devices = useRackStore((s) => s.devices)
@@ -105,9 +110,14 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
   // user opens and picks from explicitly.
   const [inventoryId, setInventoryId] = useState('')
   const [newIp, setNewIp] = useState('')
-  const [rackId, setRackId] = useState(device?.rackId ?? racks[0]?.id ?? '')
+  const [rackId, setRackId] = useState(device?.rackId ?? racks.find(r => r.id === selectedRack)?.id ?? racks[0]?.id ?? '')
+  const frame = racks.find(r => r.id === rackId)?.physical
   const [label, setLabel] = useState(device?.label ?? '')
-  const [faceplateId, setFaceplateId] = useState(device?.faceplateId ?? 'server-1u')
+  const [faceplateId, setFaceplateId] = useState(device?.faceplateId ?? (frame ? 'industrial-pc' : 'server-1u'))
+  const [size, setSize] = useState(device?.physical)
+  const physical = frame && (size ?? initialMount(faceplateId, frame))
+  const slot = frame && physical ? nearestMount(frame, rackId, devices, physical, deviceId ?? undefined) : null
+  const misplaced = physical && (!slot || slot.left !== physical.left || slot.bottom !== physical.bottom)
   const [uStart, setUStart] = useState(device?.uStart ?? 1)
   const [uHeight, setUHeight] = useState(device?.uHeight ?? getFaceplate(faceplateId).uHeight)
   const [colStart, setColStart] = useState(device?.colStart ?? 0)
@@ -160,6 +170,11 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
   function pickFaceplate(id: string) {
     const plate = getFaceplate(id)
     setFaceplateId(id)
+    if (frame) {
+      const next = { ...initialMount(id, frame), left: physical?.left ?? 0, bottom: physical?.bottom ?? 0 }
+      setSize(device?.faceplateId === id ? device.physical :
+        nearestMount(frame, rackId, devices, next, deviceId ?? undefined) ?? next)
+    }
     setUHeight(plate.uHeight)
     setColSpan(plate.colSpan)
     setColStart((c) => Math.min(c, RACK_COLUMNS - plate.colSpan))
@@ -178,17 +193,27 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
     setSource(next)
     const wantAccessory = next === 'accessory'
     if ((getFaceplate(faceplateId).kind === 'accessory') !== wantAccessory) {
-      pickFaceplate(wantAccessory ? 'blank-1u' : 'server-1u')
+      pickFaceplate(frame
+        ? (wantAccessory ? 'shelf-1u' : 'industrial-pc')
+        : (wantAccessory ? 'blank-1u' : 'server-1u'))
     }
   }
 
   function applyInventoryItem(item: InventoryDevice) {
     setInventoryId(item.id)
-    if (!label.trim()) setLabel(item.label)
+    if (!label.trim() || label === inventory.find(i => i.id === inventoryId)?.label) setLabel(item.label)
     // Seed the entry's current colour, not `auto`: following the node's check
     // is the user's call, made in the Status select.
     setStatus(item.status)
-    pickFaceplate(item.suggestedFaceplateId)
+    const homeTypes: Record<string, string> = {
+      nas: 'nas-desktop-4', computer: 'industrial-pc', ups: 'ups-desktop', pdu: 'power-strip',
+    }
+    const model = frame && item.rackModel
+    pickFaceplate(model?.faceplateId ?? (frame && homeTypes[item.type ?? '']) ?? item.suggestedFaceplateId)
+    if (model) {
+      setLocalPorts(model.ports.map(p => ({ ...p })))
+      setColors({ color: model.color, textColor: model.textColor ?? null, bayColor: model.bayColor ?? null })
+    }
   }
 
   /**
@@ -221,7 +246,8 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
    * Repointing needs a mount to repoint: a device being created has none yet,
    * and an accessory stands for no hardware at all.
    */
-  const canRelink = isEdit && !!device?.deviceId
+  const canRelink = isEdit && (!!device?.deviceId ||
+    (!!device?.physical && getFaceplate(device.faceplateId).kind === 'device'))
 
   /**
    * Another inventory entry, picked by hand.
@@ -261,10 +287,14 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
     if (!canCheck) setStatus((s) => (s === 'auto' ? 'unknown' : s))
   }, [canCheck])
 
-  const geometry = { uStart, uHeight, colStart, colSpan }
+  const geometry = { uStart, uHeight, colStart, colSpan, physical }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (misplaced) {
+      toast.error(slot ? home.exact : home.noSpace)
+      return
+    }
     setBusy(true)
     try {
       const id = isEdit ? commitEdit() : await commitCreate()
@@ -362,7 +392,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
    * Rack furniture — a blank panel, a shelf, a cable manager. It stands for no
    * inventory row, so it carries no ports and gets no port UI at all.
    */
-  const isAccessory = isEdit ? !device?.deviceId : source === 'accessory'
+  const isAccessory = isEdit ? !canRelink : source === 'accessory'
   // The plate preview draws a colour, never the word `auto`.
   const previewStatus = resolveDeviceStatus(
     { status, deviceId: mountEntry?.id ?? null },
@@ -382,8 +412,9 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
           </DialogTitle>
           {/* What is being edited, at a glance: the plate and where it sits. */}
           <p className="text-xs text-muted-foreground">
-            {faceplateLabel(plate, locale)} · {uHeight}U
-            {isEdit && <span className="font-mono"> · U{uStart}</span>}
+            {faceplateLabel(plate, locale)} · {physical
+              ? [physical.width, physical.depth, physical.height].every(Number.isFinite) && sizeLabel(physical)
+              : <>{uHeight}U{isEdit && <span className="font-mono"> · U{uStart}</span>}</>}
           </p>
         </DialogHeader>
 
@@ -445,6 +476,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
             <FaceplatePicker
               open={pickerOpen}
               value={faceplateId}
+              frame={frame}
               kind={!isEdit && source === 'accessory' ? 'accessory' : undefined}
               onPick={pickFaceplate}
               onClose={() => setPickerOpen(false)}
@@ -467,6 +499,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                 ports={ports}
                 uHeight={uHeight}
                 colSpan={colSpan}
+                physical={physical}
                 color={plateColors.color}
                 textColor={plateColors.textColor}
                 bayColor={plateColors.bayColor}
@@ -482,6 +515,14 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
               its ports — the long list, kept beside the form rather than under it. */}
           <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
             <div className="flex flex-col gap-5">
+              {canRelink && !mountEntry && (
+                <div className="flex flex-col gap-2">
+                  <Button type="button" variant="outline" onClick={() => setDevicePickerOpen(true)}>
+                    {home.link}
+                  </Button>
+                  {!STANDALONE && <p className="text-xs text-muted-foreground">{home.shared}</p>}
+                </div>
+              )}
               <LinkedDevicePanel
                 entry={mountEntry}
                 status={previewStatus}
@@ -566,7 +607,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                       className={inputClass}
                       aria-label={m.rack}
                       value={rackId}
-                      onChange={(e) => setRackId(e.target.value)}
+                      onChange={(e) => { setRackId(e.target.value); setSize(undefined) }}
                     >
                       {racks.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -613,7 +654,9 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
 
               <section className="flex flex-col gap-3">
                 <SectionHeader>{m.placement}</SectionHeader>
-                <div className="grid grid-cols-2 gap-3">
+                {physical && frame ? (
+                  <MountFields frame={frame} value={physical} slot={slot} faceplate={plate.id} onChange={setSize} />
+                ) : <div className="grid grid-cols-2 gap-3">
                   <Field label={m.uPosition}>
                     <input
                       type="number"
@@ -660,7 +703,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                       <option value={RACK_COLUMNS / 6}>{m.widthSixth}</option>
                     </select>
                   </Field>
-                </div>
+                </div>}
               </section>
             </div>
 
@@ -742,7 +785,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
               </Button>
               <Button
                 type="submit"
-                disabled={busy}
+                disabled={busy || !!misplaced}
                 className="cursor-pointer bg-primary px-5 text-primary-foreground hover:bg-[#00b8e0]"
               >
                 {isEdit ? m.save : m.add}

@@ -1221,3 +1221,104 @@ class TestOverlappingMounts:
 
         res = await client.post("/api/v1/racks/save", json=state, headers=headers)
         assert res.status_code == 200, res.text
+
+
+def _physical_state(design_id: str) -> dict:
+    state = _state(design_id)
+    state["racks"][0].update(
+        u_height=1,
+        physical={
+            "width": 500, "depth": 300, "height": 200,
+            "usable_width": 400, "usable_depth": None, "usable_height": 150,
+        },
+    )
+    for device, left in zip(state["devices"], (0, 200), strict=True):
+        device.update(
+            u_start=10, u_height=2, col_span=6,
+            physical={"width": 200, "depth": 300, "height": 150, "left": left, "bottom": 0},
+        )
+    return state
+
+
+class TestPhysicalMounts:
+    async def test_round_trip_copy_and_shared_panel(self, client, headers, db_session):
+        design_id = await _design(client, headers)
+        state = _physical_state(design_id)
+        entry = InventoryDevice(id="inv-physical", rack_u_height=1, rack_col_span=3)
+        db_session.add(entry)
+        await db_session.commit()
+        device = state["devices"][0]
+        device["device_id"] = entry.id
+
+        saved = await client.post("/api/v1/racks/save", json=state, headers=headers)
+        assert saved.status_code == 200, saved.text
+        await db_session.refresh(entry)
+        assert (entry.rack_u_height, entry.rack_col_span) == (1, 3)
+        assert entry.rack_faceplate_id == device["faceplate_id"]
+        assert entry.rack_ports == device["ports"]
+
+        # Changes to the shared panel still appear on the mm mount.
+        entry.rack_faceplate_id = "blank-1u"
+        entry.rack_ports = [{**device["ports"][0], "label": "renamed"}]
+        await db_session.commit()
+
+        copied = await client.post(
+            f"/api/v1/designs/{design_id}/copy", json={"name": "Physical copy"}, headers=headers,
+        )
+        assert copied.status_code == 201, copied.text
+        for target in (design_id, copied.json()["id"]):
+            response = await client.get(f"/api/v1/racks?design_id={target}", headers=headers)
+            assert response.status_code == 200, response.text
+            loaded = response.json()
+            rack = loaded["racks"][0]
+            assert rack["physical"] == state["racks"][0]["physical"]
+            by_label = {d["label"]: d for d in loaded["devices"]}
+            for original in state["devices"]:
+                mount = by_label[original["label"]]
+                assert mount["physical"] == original["physical"]
+                assert mount["rack_id"] == rack["id"]
+                assert (mount["u_height"], mount["col_span"]) == (2, 6)
+            shared = by_label[device["label"]]
+            assert shared["faceplate_id"] == "blank-1u"
+            assert shared["ports"][0]["label"] == "renamed"
+            assert loaded["cables"][0]["from_device_id"] == shared["id"]
+            assert loaded["cables"][0]["to_device_id"] == by_label["nas"]["id"]
+            if target != design_id:
+                assert rack["id"] != "rack-1"
+                assert shared["id"] != device["id"]
+
+        standard = _state(design_id)
+        standard["racks"][0]["physical"] = None
+        standard["devices"][0]["physical"] = None
+        saved = await client.post("/api/v1/racks/save", json=standard, headers=headers)
+        assert saved.status_code == 200, saved.text
+        loaded = (await client.get(f"/api/v1/racks?design_id={design_id}", headers=headers)).json()
+        assert loaded["racks"][0]["physical"] is None
+        assert all(d["physical"] is None for d in loaded["devices"])
+
+    @pytest.mark.parametrize(
+        ("target", "patch", "error"),
+        [
+            ("rack", {"width": 5001}, "width"),
+            ("rack", {"usable_height": 201}, "usable_height"),
+            ("rack", None, "standard rack"),
+            ("device", None, "requires physical"),
+            ("device", {"height": 0}, "height"),
+            ("device", {"width": 200.0}, "integer"),
+            ("device", {"bottom": -1}, "bottom"),
+            ("device", {"left": 201}, "usable space"),
+            ("device", {"bottom": 1}, "usable space"),
+            ("device", {"depth": 301}, "usable space"),
+            ("device", {"left": 199}, "overlap"),
+        ],
+    )
+    async def test_rejects_invalid_physical_geometry(self, client, headers, target, patch, error):
+        state = _physical_state(await _design(client, headers))
+        row = state["racks"][0] if target == "rack" else state["devices"][1]
+        if patch is None:
+            row["physical"] = None
+        else:
+            row["physical"].update(patch)
+        response = await client.post("/api/v1/racks/save", json=state, headers=headers)
+        assert response.status_code == 422, response.text
+        assert error in response.text

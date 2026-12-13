@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
 import { Faceplate } from '../components/Faceplate'
 import { getFaceplate } from '../faceplates'
+import { INNER_WIDTH_PX, U_PX } from '../layout'
+import { RACK_COLUMNS } from '@/types'
 
 const HEIGHT = 100
 
@@ -84,6 +86,44 @@ describe('Faceplate — name band', () => {
     // Drive trays own the height; the badge belongs under them, not across them.
     expect(led).toHaveAttribute('cy', String(band * HEIGHT))
     expect(text).toHaveAttribute('y', String(band * HEIGHT))
+  })
+})
+
+describe('Faceplate — vertical power strip', () => {
+  const plate = getFaceplate('power-strip-vertical')
+
+  it.each([
+    { width: 45, height: 330 },
+    { width: 24, height: 176 },
+    { width: 14, height: 330 * 14 / 45 },
+    { width: INNER_WIDTH_PX['19'] * plate.colSpan / RACK_COLUMNS, height: U_PX * plate.uHeight },
+  ])('fits the label and six stacked outlets in a $width × $height panel', ({ width, height }) => {
+    const label = '竖向插排（6 位）'
+    const { container } = render(
+      <Faceplate faceplateId={plate.id} label={label} status="online" ports={[]} width={width} height={height} />,
+    )
+    const name = container.querySelector('text')!
+    expect(name).toHaveTextContent(label)
+    expect(name.parentElement).toHaveAttribute('transform', `translate(${width} 0) rotate(90)`)
+    expect(container.querySelector('title')).toHaveTextContent(label)
+    const clip = container.querySelector('clipPath rect')!
+    expect(Number(clip.getAttribute('x')) + Number(clip.getAttribute('width'))).toBeLessThan(height)
+    const labelCenter = width - Number(name.getAttribute('y'))
+    const labelHalfSize = Number(name.getAttribute('font-size')) / 2
+    expect(labelCenter - labelHalfSize).toBeGreaterThan(0)
+
+    const sockets = Array.from(container.querySelectorAll('rect[stroke="#4b535e"]'))
+    expect(sockets).toHaveLength(6)
+    let previousBottom = 0
+    for (const socket of sockets) {
+      const x = Number(socket.getAttribute('x'))
+      const y = Number(socket.getAttribute('y'))
+      expect(x).toBeGreaterThan(labelCenter + labelHalfSize)
+      expect(x + Number(socket.getAttribute('width'))).toBeLessThan(width)
+      expect(y).toBeGreaterThan(previousBottom)
+      previousBottom = y + Number(socket.getAttribute('height'))
+      expect(previousBottom).toBeLessThan(height)
+    }
   })
 })
 

@@ -55,7 +55,7 @@ function rj45Path(w: number, h: number): string {
 }
 
 /** `bayFill` overrides every `strip` — the port bays a user may recolour. */
-function drawElement(el: FaceplateElement, i: number, w: number, h: number, bayFill?: string) {
+function drawElement(el: FaceplateElement, i: number, w: number, h: number, bayFill?: string, domestic = false) {
   switch (el.kind) {
     case 'panel':
       return null // drawn by the caller as the plate background
@@ -119,7 +119,7 @@ function drawElement(el: FaceplateElement, i: number, w: number, h: number, bayF
         />
       )
     case 'outlets': {
-      // C13-style outlets: artwork only, never a cable endpoint.
+      // Power sockets are illustrations and have no network cable endpoints.
       const slotW = (el.w * w) / el.count
       const outletW = Math.min(slotW * 0.72, el.h * h * 0.9)
       const outletH = Math.min(el.h * h, outletW * 0.85)
@@ -142,9 +142,15 @@ function drawElement(el: FaceplateElement, i: number, w: number, h: number, bayF
                   stroke="#4b535e"
                   strokeWidth={0.8}
                 />
+                {domestic ? (
+                  <g transform={`translate(${cx} ${cy}) scale(${outletW} ${outletH})`}>
+                    <path d="M0 -.34V-.08 M-.31 .07L-.19 .32 M.31 .07L.19 .32" stroke="#87929e" strokeWidth={0.085} />
+                  </g>
+                ) : <>
                 <rect x={cx - outletW * 0.26 - pinW / 2} y={cy - pinH / 2} width={pinW} height={pinH} fill="#4b535e" />
                 <rect x={cx - pinW / 2} y={cy - pinH / 2} width={pinW} height={pinH} fill="#4b535e" />
                 <rect x={cx + outletW * 0.26 - pinW / 2} y={cy - pinH / 2} width={pinW} height={pinH} fill="#4b535e" />
+                </>}
               </g>
             )
           })}
@@ -234,11 +240,15 @@ export const Faceplate = memo(function Faceplate({
     portVisibility === 'always' || (portVisibility !== 'hover' && !!template.alwaysShowPorts)
   const showPorts = plateAlwaysShows || revealed || interactivePorts
 
-  const labelX = template.labelBox.x * width
-  const labelW = template.labelBox.w * width
-  const bandY = (template.labelBox.y ?? 0.5) * height
-  const fontSize = Math.max(8, Math.min(11, height * 0.42))
-  const showLabel = labelW > 24 && height >= 14
+  const verticalLabel = template.id === 'power-strip-vertical'
+  const labelAxis = verticalLabel ? height : width
+  const labelCrossAxis = verticalLabel ? width : height
+  const labelX = template.labelBox.x * labelAxis
+  const labelW = template.labelBox.w * labelAxis
+  const bandY = (template.labelBox.y ?? 0.5) * labelCrossAxis
+  const fontSize = Math.min(11, verticalLabel ? width * 0.38 : Math.max(8, height * 0.42))
+  const ledRadius = verticalLabel ? Math.min(LED_R, width * 0.18) : LED_R
+  const showLabel = labelW > 24 && labelCrossAxis >= 14
 
   // Plates stay opaque whatever the cable visibility. Fading them let the rail
   // strips and the U grid show through the gear, which reads as a rendering
@@ -251,9 +261,10 @@ export const Faceplate = memo(function Faceplate({
       viewBox={`0 0 ${width} ${height}`}
       style={{ display: 'block' }}
     >
+      {verticalLabel && <title>{label}</title>}
       <defs>
         <clipPath id={clipId}>
-          <rect x={labelX} y={0} width={labelW} height={height} />
+          <rect x={labelX} y={0} width={labelW} height={labelCrossAxis} />
         </clipPath>
       </defs>
 
@@ -268,30 +279,35 @@ export const Faceplate = memo(function Faceplate({
         strokeWidth={selected ? 1.5 : 1}
       />
 
-      {/* Mounting ears */}
-      <rect x={1.5} y={height * 0.3} width={2.5} height={height * 0.4} rx={1} fill="#0d1117" opacity={0.55} />
-      <rect x={width - 4} y={height * 0.3} width={2.5} height={height * 0.4} rx={1} fill="#0d1117" opacity={0.55} />
-
-      {template.elements.map((el, i) => drawElement(el, i, width, height, bayColor))}
-
-      {template.statusLed && (
-        <circle cx={LED_X} cy={bandY} r={LED_R} fill={palette.status[status]} />
+      {!verticalLabel && (
+        <>
+          <rect x={1.5} y={height * 0.3} width={2.5} height={height * 0.4} rx={1} fill="#0d1117" opacity={0.55} />
+          <rect x={width - 4} y={height * 0.3} width={2.5} height={height * 0.4} rx={1} fill="#0d1117" opacity={0.55} />
+        </>
       )}
 
-      {showLabel && (
-        <text
-          x={labelX}
-          y={bandY}
-          clipPath={`url(#${clipId})`}
-          fontSize={fontSize}
-          fill={labelFill}
-          dominantBaseline="central"
-          textAnchor="start"
-          fontFamily="Inter, system-ui, sans-serif"
-        >
-          {label}
-        </text>
-      )}
+      {template.elements.map((el, i) => drawElement(el, i, width, height, bayColor,
+        template.id === 'apc-bk650m2-ch' || template.id.startsWith('power-strip')))}
+
+      <g transform={verticalLabel ? `translate(${width} 0) rotate(90)` : undefined}>
+        {template.statusLed && (
+          <circle cx={LED_X} cy={bandY} r={ledRadius} fill={palette.status[status]} />
+        )}
+        {showLabel && (
+          <text
+            x={labelX}
+            y={bandY}
+            clipPath={`url(#${clipId})`}
+            fontSize={fontSize}
+            fill={labelFill}
+            dominantBaseline="central"
+            textAnchor="start"
+            fontFamily="Inter, system-ui, sans-serif"
+          >
+            {label}
+          </text>
+        )}
+      </g>
 
       {ports.map((port) => {
           if (!showPorts && !revealedPortIds?.has(port.id)) return null

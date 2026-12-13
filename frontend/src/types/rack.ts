@@ -30,7 +30,27 @@ export interface RackStyle {
   enclosed: boolean
 }
 
+/** Physical rack dimensions in mm, independent of the standard U grid. */
+export interface Dimensions {
+  width: number
+  depth: number
+  height: number
+}
+
+export interface RackSpace extends Dimensions {
+  usableWidth?: number
+  usableDepth?: number
+  usableHeight?: number
+}
+
+export interface MountSpace extends Dimensions {
+  /** Offsets from the left and bottom of the usable opening, in mm. */
+  left: number
+  bottom: number
+}
+
 export interface Rack {
+  physical?: RackSpace
   id: string
   name: string
   /** Total usable height in U. */
@@ -159,6 +179,7 @@ export type DeviceStatus = 'online' | 'offline' | 'unknown'
 export type MountStatus = DeviceStatus | 'auto'
 
 export interface RackDevice {
+  physical?: MountSpace
   id: string
   rackId: string
   /**

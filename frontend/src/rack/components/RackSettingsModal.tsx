@@ -10,6 +10,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { useRackStore } from '../store'
+import { homeRackMessages } from '@/i18n/homeRack'
+import { HOME_FRAME, validRack } from '../physical'
+import type { RackSpace } from '@/types'
 import { freeUnits } from '../layout'
 import { MAX_RACK_U, MIN_RACK_U } from '../rackDefaults'
 import { rackViewMessages } from '@/i18n/rackView'
@@ -31,6 +34,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export function RackSettingsModal() {
   const locale = useLocale()
   const t = rackViewMessages[locale]
+  const home = homeRackMessages[locale]
   const rackId = useRackStore((s) => s.rackEditorId)
   const close = useRackStore((s) => s.closeRackEditor)
   const rack = useRackStore((s) => s.racks.find((r) => r.id === s.rackEditorId))
@@ -41,6 +45,7 @@ export function RackSettingsModal() {
 
   if (!rackId || !rack) return null
   const used = rack.uHeight - freeUnits(rack, devices)
+  const populated = devices.some(d => d.rackId === rack.id)
   const colorLabels = { frame: t.frame, rail: t.rail, interior: t.interior } as const
 
   return (
@@ -67,37 +72,51 @@ export function RackSettingsModal() {
               onChange={(e) => updateRack(rack.id, { location: e.target.value })}
             />
           </Field>
-          <Field label={t.heightUsed(used, rack.uHeight)}>
-            <HeightField rackId={rack.id} uHeight={rack.uHeight} />
+          <Field label={home.mode}>
+            <select className={inputClass} aria-label={home.mode} disabled={populated}
+              value={rack.physical ? 'mm' : 'grid'}
+              onChange={e => updateRack(rack.id, {
+                physical: e.target.value === 'mm' ? { ...HOME_FRAME } : undefined,
+              })}>
+              <option value="grid">{home.grid}</option>
+              <option value="mm">{home.mm}</option>
+            </select>
+            {populated && <p className="text-xs text-muted-foreground">{home.emptyOnly}</p>}
           </Field>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t.widthStandard}>
-              <select
-                className={inputClass}
-                aria-label={t.widthStandard}
-                value={rack.widthStandard}
-                onChange={(e) =>
-                  updateRack(rack.id, { widthStandard: e.target.value as RackWidthStandard })
-                }
-              >
-                <option value="19">{t.width19}</option>
-                <option value="10">{t.width10}</option>
-              </select>
+          {rack.physical ? (
+            <FrameFields key={rack.id} rackId={rack.id} space={rack.physical} />
+          ) : <>
+            <Field label={t.heightUsed(used, rack.uHeight)}>
+              <HeightField rackId={rack.id} uHeight={rack.uHeight} />
             </Field>
-            <Field label={t.uNumbering}>
-              <select
-                className={inputClass}
-                aria-label={t.uNumbering}
-                value={rack.numbering}
-                onChange={(e) => updateRack(rack.id, { numbering: e.target.value as RackNumbering })}
-              >
-                <option value="bottom-up">{t.numberingBottomUp}</option>
-                <option value="top-down">{t.numberingTopDown}</option>
-              </select>
-            </Field>
-          </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t.widthStandard}>
+                <select
+                  className={inputClass}
+                  aria-label={t.widthStandard}
+                  value={rack.widthStandard}
+                  onChange={(e) =>
+                    updateRack(rack.id, { widthStandard: e.target.value as RackWidthStandard })
+                  }
+                >
+                  <option value="19">{t.width19}</option>
+                  <option value="10">{t.width10}</option>
+                </select>
+              </Field>
+              <Field label={t.uNumbering}>
+                <select
+                  className={inputClass}
+                  aria-label={t.uNumbering}
+                  value={rack.numbering}
+                  onChange={(e) => updateRack(rack.id, { numbering: e.target.value as RackNumbering })}
+                >
+                  <option value="bottom-up">{t.numberingBottomUp}</option>
+                  <option value="top-down">{t.numberingTopDown}</option>
+                </select>
+              </Field>
+            </div>
+          </>}
           <div className="grid grid-cols-3 gap-3">
             {(['frame', 'rail', 'interior'] as const).map((key) => (
               <Field key={key} label={colorLabels[key]}>
@@ -118,7 +137,7 @@ export function RackSettingsModal() {
               checked={rack.style.showNumbers}
               onChange={(e) => updateRackStyle(rack.id, { showNumbers: e.target.checked })}
             />
-            {t.showUNumbers}
+            {rack.physical ? home.ruler : t.showUNumbers}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -155,6 +174,48 @@ export function RackSettingsModal() {
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function FrameFields({ rackId, space }: { rackId: string; space: RackSpace }) {
+  const t = homeRackMessages[useLocale()]
+  const updateRack = useRackStore(s => s.updateRack)
+  const [draft, setDraft] = useState(space)
+  function commit() {
+    if (!validRack(draft)) {
+      toast.error(t.invalid)
+    } else if (updateRack(rackId, { physical: draft })) {
+      return
+    } else {
+      toast.error(t.shrink)
+    }
+    setDraft(space)
+  }
+  function fields(title: string, keys: (keyof RackSpace)[]) {
+    return (
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-medium">{title}</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {keys.map(k => (
+            <Field key={k} label={t[k]}>
+              <input type="number" className={inputClass} aria-label={t[k]} min={1} max={5000}
+                placeholder={k.startsWith('usable') ? t.estimate : undefined}
+                value={draft[k] ?? ''}
+                onChange={e => setDraft({ ...draft, [k]: e.target.value ? Number(e.target.value) : undefined })}
+                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                onBlur={commit} />
+            </Field>
+          ))}
+        </div>
+      </fieldset>
+    )
+  }
+  return (
+    <>
+      {fields(t.outer, ['width', 'depth', 'height'])}
+      {fields(t.clear, ['usableWidth', 'usableDepth', 'usableHeight'])}
+      <p className="text-xs leading-relaxed text-muted-foreground">{t.estimatedHint}</p>
+    </>
   )
 }
 

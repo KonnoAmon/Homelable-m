@@ -15,7 +15,9 @@ import type {
   InventoryDevice,
   InventoryService,
   LinkedNodeInfo,
+  MountSpace,
   MountStatus,
+  Dimensions,
   Port,
   PortType,
   PortVisibility,
@@ -29,7 +31,14 @@ import type {
 
 // ── API shapes ───────────────────────────────────────────────────────────────
 
+interface ApiRackSpace extends Dimensions {
+  usable_width?: number | null
+  usable_depth?: number | null
+  usable_height?: number | null
+}
+
 export interface ApiRack {
+  physical?: ApiRackSpace | null
   id: string
   design_id: string
   name: string
@@ -43,6 +52,7 @@ export interface ApiRack {
 }
 
 export interface ApiRackDevice {
+  physical?: MountSpace | null
   id: string
   design_id: string
   rack_id: string
@@ -228,6 +238,12 @@ export function toRack(api: ApiRack): Rack {
   return {
     id: api.id,
     name: api.name,
+    physical: api.physical ? {
+      width: api.physical.width, depth: api.physical.depth, height: api.physical.height,
+      usableWidth: api.physical.usable_width ?? undefined,
+      usableDepth: api.physical.usable_depth ?? undefined,
+      usableHeight: api.physical.usable_height ?? undefined,
+    } : undefined,
     uHeight: api.u_height,
     widthStandard: asWidthStandard(api.width_standard),
     numbering: asNumbering(api.numbering),
@@ -241,6 +257,7 @@ export function toRackDevice(api: ApiRackDevice): RackDevice {
   return {
     id: api.id,
     rackId: api.rack_id,
+    physical: api.physical ?? undefined,
     deviceId: api.device_id,
     nodeId: api.node_id,
     label: api.label,
@@ -360,6 +377,12 @@ export function fromRack(rack: Rack): Omit<ApiRack, 'design_id'> {
   return {
     id: rack.id,
     name: rack.name,
+    physical: rack.physical ? {
+      width: rack.physical.width, depth: rack.physical.depth, height: rack.physical.height,
+      usable_width: rack.physical.usableWidth,
+      usable_depth: rack.physical.usableDepth,
+      usable_height: rack.physical.usableHeight,
+    } : undefined,
     u_height: rack.uHeight,
     width_standard: rack.widthStandard,
     numbering: rack.numbering,
@@ -375,6 +398,7 @@ export function fromRackDevice(device: RackDevice): Omit<ApiRackDevice, 'design_
   return {
     id: device.id,
     rack_id: device.rackId,
+    physical: device.physical,
     device_id: device.deviceId,
     node_id: device.nodeId,
     label: device.label,

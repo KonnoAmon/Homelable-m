@@ -8,6 +8,8 @@ from app.racks import dispatch_rack
 
 DESIGN = "design-rack"
 VIEWPORT = {"x": 5, "y": 6, "zoom": 2}
+PHYSICAL_RACK = {"width": 509, "depth": 300, "height": 512, "usable_width": 460}
+PHYSICAL_MOUNT = {"width": 160, "depth": 120, "height": 52, "left": 15, "bottom": 20}
 
 
 def api_rack(rack_id="r1", **patch):
@@ -211,6 +213,41 @@ async def test_update_rack_refuses_a_shrink_with_nowhere_to_put_a_mount(fake):
 async def test_update_rack_rejects_an_unknown_rack(fake):
     with pytest.raises(ValueError, match="Unknown rack"):
         await dispatch_rack("update_rack", {"design_id": DESIGN, "rack_id": "nope", "name": "x"})
+
+
+@pytest.mark.anyio
+async def test_update_physical_rack_metadata_preserves_geometry(fake):
+    _use(fake, racks=[api_rack(physical=PHYSICAL_RACK)], devices=[api_mount(physical=PHYSICAL_MOUNT)])
+    result = await dispatch_rack("update_rack", {
+        "design_id": DESIGN, "rack_id": "r1", "name": "Home rack", "pos_x": 120,
+    })
+    assert result == {"rack_id": "r1", "name": "Home rack", "physical": PHYSICAL_RACK}
+    assert fake.payload["racks"][0]["pos_x"] == 120
+    assert fake.payload["racks"][0]["physical"] == PHYSICAL_RACK
+    assert fake.payload["devices"][0]["physical"] == PHYSICAL_MOUNT
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("tool", "args"), [
+    ("update_rack", {"rack_id": "r1", "u_height": 3}),
+    ("update_rack", {"rack_id": "r1", "width_standard": "10"}),
+    ("update_rack", {"rack_id": "r1", "numbering": "top-down"}),
+    ("mount_device", {"rack_id": "r1", "inventory_device_id": "i1"}),
+    ("mount_accessory", {"rack_id": "r1", "faceplate_id": "shelf-1u"}),
+    ("move_device", {"mount_id": "m1", "u_start": 2}),
+    ("move_device", {"mount_id": "m1", "rack_id": "r2"}),
+    ("move_device", {"mount_id": "m2", "rack_id": "r1"}),
+    ("set_device_faceplate", {"mount_id": "m1", "faceplate_id": "industrial-pc"}),
+])
+async def test_u_grid_edits_to_physical_racks_or_mounts_require_web_ui(fake, tool, args):
+    _use(
+        fake,
+        racks=[api_rack(physical=PHYSICAL_RACK), api_rack("r2")],
+        devices=[api_mount(physical=PHYSICAL_MOUNT), api_mount("m2", rack_id="r2")],
+    )
+    with pytest.raises(ValueError, match="Use the web UI.*millimetres"):
+        await dispatch_rack(tool, {"design_id": DESIGN, **args})
+    assert fake.saved == []
 
 
 @pytest.mark.anyio
@@ -560,6 +597,30 @@ async def test_list_racks_reports_occupancy(fake):
         "id": "r1", "name": "Rack 1", "u_height": 10, "width_standard": "19",
         "numbering": "bottom-up", "location": None, "mount_count": 1, "free_u": 8,
     }]
+
+
+@pytest.mark.anyio
+async def test_rack_reads_use_physical_geometry_for_millimetre_racks_and_mounts(fake):
+    _use(
+        fake,
+        racks=[api_rack(physical=PHYSICAL_RACK), api_rack("r2", physical=None)],
+        devices=[api_mount(physical=PHYSICAL_MOUNT), api_mount("m2", rack_id="r2", physical=None)],
+    )
+    physical, standard = await dispatch_rack("list_racks", {"design_id": DESIGN})
+    assert physical == {
+        "id": "r1", "name": "Rack 1", "location": None, "mount_count": 1, "physical": PHYSICAL_RACK,
+    }
+    assert standard["free_u"] == 9
+    assert "physical" not in standard
+
+    contents = await dispatch_rack("get_rack", {"design_id": DESIGN})
+    mount = contents["racks"][0]["devices"][0]
+    assert mount["physical"] == PHYSICAL_MOUNT
+    assert {"u_start", "u_height", "col_start", "col_span"}.isdisjoint(mount)
+    assert [p["label"] for p in mount["ports"]] == ["eth1", "eth2"]
+    grid_mount = contents["racks"][1]["devices"][0]
+    assert grid_mount["u_start"] == 1
+    assert "physical" not in grid_mount
 
 
 @pytest.mark.anyio

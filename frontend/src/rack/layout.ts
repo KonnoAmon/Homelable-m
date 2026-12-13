@@ -4,7 +4,8 @@
  * All U values are 1-based and counted from the bottom rail, whatever the
  * rack's `numbering` setting is — numbering only affects the printed labels.
  */
-import { RACK_COLUMNS, type Port, type Rack, type RackDevice } from '@/types'
+import { RACK_COLUMNS, type MountSpace, type Port, type Rack, type RackDevice } from '@/types'
+import { inOpening, nearestMount, usable } from './physical'
 
 /** Pixel height of one rack unit at zoom 1. */
 export const U_PX = 24
@@ -25,7 +26,17 @@ export const HEADER_PX = 20
 export const INTERIOR_TOP_PX = FRAME_PAD_PX + HEADER_PX
 
 export function innerWidth(rack: Rack): number {
+  if (rack.physical) return usable(rack.physical).width * mmScale(rack)
   return INNER_WIDTH_PX[rack.widthStandard]
+}
+
+export function mmScale(rack: Rack): number {
+  const p = rack.physical
+  return p ? Math.min(1, 850 / Math.max(p.width, p.height)) : 1
+}
+
+export function innerHeight(rack: Rack) {
+  return rack.physical ? usable(rack.physical).height * mmScale(rack) : rack.uHeight * U_PX
 }
 
 export function columnWidth(rack: Rack): number {
@@ -40,7 +51,7 @@ export function rackWidth(rack: Rack): number {
 
 /** Total node height of a rack. */
 export function rackHeight(rack: Rack): number {
-  return rack.uHeight * U_PX + INTERIOR_TOP_PX + FRAME_PAD_PX
+  return innerHeight(rack) + INTERIOR_TOP_PX + FRAME_PAD_PX
 }
 
 /** X of the usable area's left edge, relative to the rack node. */
@@ -92,7 +103,16 @@ export interface Box {
 }
 
 /** Device box relative to the rack node. */
-export function deviceBox(rack: Rack, device: RackDevice): Box {
+export function deviceBox(rack: Rack, device: Placement): Box {
+  if (rack.physical && device.physical) {
+    const p = device.physical
+    const scale = mmScale(rack)
+    return {
+      x: interiorLeft(rack) + p.left * scale,
+      y: INTERIOR_TOP_PX + innerHeight(rack) - (p.bottom + p.height) * scale,
+      width: p.width * scale, height: p.height * scale,
+    }
+  }
   const col = columnWidth(rack)
   return {
     x: interiorLeft(rack) + device.colStart * col,
@@ -120,6 +140,7 @@ export function portPosition(
 // ---------------------------------------------------------------------------
 
 export interface Placement {
+  physical?: MountSpace
   uStart: number
   uHeight: number
   colStart: number
@@ -135,6 +156,8 @@ function overlaps(a: Placement, b: Placement): boolean {
 
 /** True when the placement fits inside the rack bounds. */
 export function isInBounds(rack: Rack, p: Placement): boolean {
+  if (rack.physical) return !!p.physical && inOpening(rack.physical, p.physical)
+  if (p.physical) return false
   return (
     p.uStart >= 1 &&
     p.uHeight >= 1 &&
@@ -156,6 +179,10 @@ export function canPlace(
   ignoreId?: string,
 ): boolean {
   if (!isInBounds(rack, p)) return false
+  if (rack.physical && p.physical) {
+    const slot = nearestMount(rack.physical, rack.id, devices, p.physical, ignoreId)
+    return slot?.left === p.physical.left && slot.bottom === p.physical.bottom
+  }
   return !devices.some(
     (d) => d.rackId === rack.id && d.id !== ignoreId && overlaps(p, d),
   )
@@ -171,6 +198,12 @@ export function findSlot(
   desired: Placement,
   ignoreId?: string,
 ): Placement | null {
+  if (rack.physical) {
+    if (!desired.physical) return null
+    const physical = nearestMount(rack.physical, rack.id, devices, desired.physical, ignoreId)
+    return physical ? { ...desired, physical } : null
+  }
+  if (desired.physical) return null
   const maxU = rack.uHeight - desired.uHeight + 1
   if (maxU < 1) return null
 

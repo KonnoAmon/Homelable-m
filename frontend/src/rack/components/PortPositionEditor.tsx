@@ -53,6 +53,7 @@ interface Props {
   ports: Port[]
   uHeight: number
   colSpan: number
+  physical?: { width: number; height: number }
   color?: string
   textColor?: string
   bayColor?: string
@@ -81,6 +82,7 @@ export function PortPositionEditor({
   ports,
   uHeight,
   colSpan,
+  physical,
   color,
   textColor,
   bayColor,
@@ -111,8 +113,10 @@ export function PortPositionEditor({
   const width = (stageWidth * colSpan) / RACK_COLUMNS
   const height = uHeight * U_PX * scale
   const zoom = Math.min(stageWidth / width, Math.max(1, MIN_PLATE_PX / height))
-  const plateW = width * zoom
-  const plateH = height * zoom
+  const actual = physical && physical.width > 0 && physical.height > 0 ? physical : undefined
+  const mm = actual ? Math.min(stageWidth / actual.width, (250 * magnify) / actual.height) : 1
+  const plateW = actual ? actual.width * mm : width * zoom
+  const plateH = actual ? actual.height * mm : height * zoom
 
   const moveTo = useCallback(
     (portId: string, clientX: number, clientY: number) => {

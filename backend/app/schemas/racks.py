@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -32,6 +32,36 @@ def hex_color_or_none(v: Any) -> str | None:
     raise ValueError("must be a hex colour like #1a2b3c")
 
 
+RackDimension = Annotated[int, Field(strict=True, ge=1, le=5000)]
+DeviceDimension = Annotated[int, Field(strict=True, ge=1)]
+DeviceOffset = Annotated[int, Field(strict=True, ge=0)]
+
+
+class RackPhysical(BaseModel):
+    width: RackDimension
+    depth: RackDimension
+    height: RackDimension
+    usable_width: RackDimension | None = None
+    usable_depth: RackDimension | None = None
+    usable_height: RackDimension | None = None
+
+    @model_validator(mode="after")
+    def _usable_space_fits(self) -> "RackPhysical":
+        for axis in ("width", "depth", "height"):
+            usable = getattr(self, f"usable_{axis}")
+            if usable is not None and usable > getattr(self, axis):
+                raise ValueError(f"usable_{axis} must not exceed {axis}")
+        return self
+
+
+class RackDevicePhysical(BaseModel):
+    width: DeviceDimension
+    depth: DeviceDimension
+    height: DeviceDimension
+    left: DeviceOffset
+    bottom: DeviceOffset
+
+
 class RackSave(BaseModel):
     id: str
     name: str
@@ -42,6 +72,7 @@ class RackSave(BaseModel):
     style: dict[str, Any] = {}
     pos_x: float = 0
     pos_y: float = 0
+    physical: RackPhysical | None = None
 
     @field_validator("u_height")
     @classmethod
@@ -83,6 +114,7 @@ class RackDeviceSave(BaseModel):
     status: str = "unknown"
     port_visibility: str = "auto"
     ports: list[Any] = []
+    physical: RackDevicePhysical | None = None
 
     @field_validator("text_color", "bay_color", mode="before")
     @classmethod
@@ -124,11 +156,18 @@ class RackDeviceSave(BaseModel):
         own check, and the frontend serializer clamps them independently, so
         nothing caught it before this.
         """
-        if self.col_start + self.col_span > RACK_COLUMNS:
+        if self.physical is None and self.col_start + self.col_span > RACK_COLUMNS:
             raise ValueError(
                 f"col_start + col_span must not exceed the {RACK_COLUMNS}-column grid"
             )
         return self
+
+    def footprint(self) -> tuple[int, int, int, int]:
+        """Front-view rectangle as (bottom, height, left, width) in rack units or mm."""
+        if self.physical is not None:
+            p = self.physical
+            return p.bottom, p.height, p.left, p.width
+        return self.u_start, self.u_height, self.col_start, self.col_span
 
 
 class RackCableSave(BaseModel):
@@ -183,24 +222,31 @@ class RackSaveRequest(BaseModel):
 
     @model_validator(mode="after")
     def _devices_fit_their_rack(self) -> "RackSaveRequest":
-        """A mount must fit inside the rack it names.
-
-        `RackDeviceSave` validates each field in isolation and never sees the
-        rack, so `u_start: 40` in a 12U rack passed. A mount above the top rail
-        draws outside the chassis and nothing in the UI can drag it back, so the
-        server refuses to store it. Rack membership itself is checked in the
-        route, which knows what is already persisted.
-        """
-        heights = {r.id: r.u_height for r in self.racks}
+        """Each mount must use its rack's geometry and fit within it."""
+        racks = {r.id: r for r in self.racks}
         for device in self.devices:
-            u_height = heights.get(device.rack_id)
-            if u_height is None:
+            rack = racks.get(device.rack_id)
+            if rack is None:
                 continue  # unknown rack — the route reports that with a 400
-            if device.u_start + device.u_height - 1 > u_height:
+            space = rack.physical
+            mount = device.physical
+            if space is not None:
+                if mount is None:
+                    raise ValueError(f"Device {device.id} requires physical in rack {rack.id}")
+                if (
+                    mount.left + mount.width > (space.usable_width or space.width)
+                    or mount.bottom + mount.height > (space.usable_height or space.height)
+                    or mount.depth > (space.usable_depth or space.depth)
+                ):
+                    raise ValueError(f"Device {device.id} does not fit in the usable space of rack {rack.id}")
+                continue
+            if mount is not None:
+                raise ValueError(f"Device {device.id} cannot have physical in standard rack {rack.id}")
+            if device.u_start + device.u_height - 1 > rack.u_height:
                 raise ValueError(
                     f"Device {device.id} does not fit in rack {device.rack_id}: "
                     f"U {device.u_start}–{device.u_start + device.u_height - 1} "
-                    f"of {u_height}U"
+                    f"of {rack.u_height}U"
                 )
         return self
 
@@ -219,12 +265,14 @@ class RackSaveRequest(BaseModel):
             by_rack.setdefault(device.rack_id, []).append(device)
         for mounts in by_rack.values():
             for i, a in enumerate(mounts):
+                bottom, height, left, width = a.footprint()
                 for b in mounts[i + 1 :]:
+                    other_bottom, other_height, other_left, other_width = b.footprint()
                     if (
-                        a.u_start < b.u_start + b.u_height
-                        and b.u_start < a.u_start + a.u_height
-                        and a.col_start < b.col_start + b.col_span
-                        and b.col_start < a.col_start + a.col_span
+                        bottom < other_bottom + other_height
+                        and other_bottom < bottom + height
+                        and left < other_left + other_width
+                        and other_left < left + width
                     ):
                         raise ValueError(
                             f"Devices {a.id} and {b.id} overlap in rack {a.rack_id}"
@@ -243,6 +291,7 @@ class RackResponse(BaseModel):
     style: dict[str, Any] = {}
     pos_x: float
     pos_y: float
+    physical: RackPhysical | None = None
 
     @field_validator("style", mode="before")
     @classmethod
@@ -270,6 +319,7 @@ class RackDeviceResponse(BaseModel):
     status: str
     port_visibility: str = "auto"
     ports: list[Any] = []
+    physical: RackDevicePhysical | None = None
 
     @field_validator("port_visibility", mode="before")
     @classmethod

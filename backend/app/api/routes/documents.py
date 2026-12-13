@@ -206,6 +206,7 @@ async def _device_contexts(db: AsyncSession, device_ids: list[str]) -> dict[str,
             rack = racks.get(mount.rack_id)
             contexts[device_id]["rack"] = {
                 "name": rack.name if rack else None,
+                "physical": mount.physical,
                 "u_start": mount.u_start,
                 "u_height": mount.u_height,
                 "col_span": mount.col_span,

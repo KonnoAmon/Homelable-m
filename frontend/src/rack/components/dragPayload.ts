@@ -7,6 +7,7 @@
  */
 export type DragPayload =
   | { kind: 'inventory'; id: string; faceplateId: string }
+  | { kind: 'template'; id: string; faceplateId: string }
   | { kind: 'accessory'; id: string; faceplateId: string }
   | { kind: 'device'; id: string }
 

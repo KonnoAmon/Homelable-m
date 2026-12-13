@@ -99,29 +99,38 @@ def _placement(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row[k] for k in ("u_start", "u_height", "col_start", "col_span")}
 
 
+def _require_u_grid(*rows: dict[str, Any]) -> None:
+    if any(row.get("physical") is not None for row in rows):
+        raise ValueError("Use the web UI to change the geometry of racks or mounts measured in millimetres.")
+
+
 # --- Slimming ---------------------------------------------------------------
 def _slim_rack(rack: dict[str, Any], devices: list[dict[str, Any]]) -> dict[str, Any]:
-    mounted = [d for d in devices if d["rack_id"] == rack["id"]]
-    return {
+    summary = {
         "id": rack["id"],
         "name": rack["name"],
+        "location": rack.get("location"),
+        "mount_count": sum(d["rack_id"] == rack["id"] for d in devices),
+    }
+    physical = rack.get("physical")
+    if physical is not None:
+        return {**summary, "physical": physical}
+    return {
+        **summary,
         "u_height": rack["u_height"],
         "width_standard": rack["width_standard"],
         "numbering": rack["numbering"],
-        "location": rack.get("location"),
-        "mount_count": len(mounted),
         "free_u": free_units(rack, devices),
     }
 
 
 def _slim_mount(device: dict[str, Any]) -> dict[str, Any]:
+    physical = device.get("physical")
+    geometry = {"physical": physical} if physical is not None else _placement(device)
     return {
         "id": device["id"],
         "label": device["label"],
-        "u_start": device["u_start"],
-        "u_height": device["u_height"],
-        "col_start": device["col_start"],
-        "col_span": device["col_span"],
+        **geometry,
         "faceplate_id": device["faceplate_id"],
         "status": device.get("status"),
         "device_id": device.get("device_id"),
@@ -217,7 +226,7 @@ _GEOMETRY_FIELDS = {
 }
 
 RACK_TOOLS = [
-    Tool(name="list_racks", description="List the racks on a rack design with their capacity, mount count and free U.", inputSchema={
+    Tool(name="list_racks", description="List racks and mount counts, with dimensions in millimetres for physical racks and capacity and free U for standard racks.", inputSchema={
         "type": "object",
         "required": ["design_id"],
         "properties": {**_DESIGN_ID},
@@ -420,18 +429,21 @@ async def dispatch_rack(name: str, args: dict) -> Any:
     if name == "update_rack":
         state = await _load_state(design_id)
         rack = _rack_or_raise(state, args["rack_id"])
-        previous_height = rack["u_height"]
+        if any(field in args for field in ("u_height", "width_standard", "numbering")):
+            _require_u_grid(rack)
 
         for field in ("name", "width_standard", "numbering", "location", "pos_x", "pos_y"):
             if field in args:
                 rack[field] = args[field]
         if "u_height" in args:
+            previous_height = rack["u_height"]
             rack["u_height"] = _clamp_u(args["u_height"])
-
-        if rack["u_height"] < previous_height:
-            _relocate_after_shrink(state, rack)
+            if rack["u_height"] < previous_height:
+                _relocate_after_shrink(state, rack)
 
         await _save_state(design_id, state)
+        if rack.get("physical") is not None:
+            return {"rack_id": rack["id"], "name": rack["name"], "physical": rack["physical"]}
         return {"rack_id": rack["id"], "name": rack["name"], "u_height": rack["u_height"]}
 
     if name == "delete_rack":
@@ -459,6 +471,7 @@ async def dispatch_rack(name: str, args: dict) -> Any:
     if name == "mount_accessory":
         state = await _load_state(design_id)
         rack = _rack_or_raise(state, args["rack_id"])
+        _require_u_grid(rack)
         plate = _plate_or_raise(args["faceplate_id"])
         slot = _slot_or_raise(rack, state["devices"], args, plate)
         mount = {
@@ -499,7 +512,9 @@ async def dispatch_rack(name: str, args: dict) -> Any:
     if name == "move_device":
         state = await _load_state(design_id)
         mount = _mount_or_raise(state, args["mount_id"])
+        source = _rack_or_raise(state, mount["rack_id"])
         rack = _rack_or_raise(state, args.get("rack_id") or mount["rack_id"])
+        _require_u_grid(mount, source, rack)
         target = {
             **_placement(mount),
             **({"u_start": args["u_start"]} if "u_start" in args else {}),
@@ -520,6 +535,7 @@ async def dispatch_rack(name: str, args: dict) -> Any:
         state = await _load_state(design_id)
         mount = _mount_or_raise(state, args["mount_id"])
         rack = _rack_or_raise(state, mount["rack_id"])
+        _require_u_grid(mount, rack)
         plate = _plate_or_raise(args["faceplate_id"])
 
         desired = {
@@ -671,6 +687,7 @@ def _relocate_after_shrink(state: dict[str, Any], rack: dict[str, Any]) -> None:
 async def _mount_device(design_id: str, args: dict[str, Any]) -> dict[str, Any]:
     state = await _load_state(design_id)
     rack = _rack_or_raise(state, args["rack_id"])
+    _require_u_grid(rack)
 
     inventory = cast(
         dict[str, Any], await backend.get(f"/api/v1/racks/inventory?design_id={quote(safe_id(design_id, field='design id'))}")

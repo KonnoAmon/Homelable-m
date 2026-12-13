@@ -7,6 +7,10 @@ active design is a rack.
 
 Create one from **New Canvas → Kind → Rack**.
 
+## Home racks
+
+A non-null `physical` object on a rack selects millimetre geometry. `physical.ts` handles usable space, presets and nearest positions. The rack and every mount have separate `physical` JSON columns. U and column fields stay available as template defaults. Drawing, port positions, collisions and API validation use millimetres in this mode. A trial device has no inventory ID until linked. See [the rack guide](../../../docs/rack-canvas.md).
+
 ## Model
 
 | Concern | Choice |
@@ -76,7 +80,7 @@ types in `@/types/rack`, narrowing every enum on the way in.
 ## Known gaps
 
 - Front view only — no rear, no half-depth pairing.
-- No 0U side-mounted PDU.
+- Vertical strips occupy physical width. Standard U racks have no dedicated 0U side channel.
 - Power draw / outlet budgeting out of scope (v1 decision).
 - No undo/redo on the rack canvas.
 - No read-only live view for rack designs.

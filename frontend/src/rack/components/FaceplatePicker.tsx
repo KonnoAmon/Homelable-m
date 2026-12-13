@@ -10,6 +10,8 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { initialMount, sizeLabel } from '../physical'
+import type { RackSpace } from '@/types'
 import { Faceplate } from './Faceplate'
 import { faceplateGroups } from '../faceplates'
 import { useRackPalette } from '../rackTheme'
@@ -40,6 +42,7 @@ function matches(plate: FaceplateTemplate, query: string, locale: Locale): boole
   // Accept both the English catalog name and its Chinese display name, whatever
   // the current locale — a user may type either one in the search field.
   return (
+    (plate.id.startsWith('power-strip') && 'pdu'.includes(q)) ||
     plate.label.toLowerCase().includes(q) ||
     faceplateLabel(plate, locale).toLowerCase().includes(q) ||
     faceplateLabel(plate, 'zh-CN').toLowerCase().includes(q) ||
@@ -50,12 +53,15 @@ function matches(plate: FaceplateTemplate, query: string, locale: Locale): boole
 }
 
 interface TileProps {
+  frame?: RackSpace
   plate: FaceplateTemplate
   selected: boolean
   onPick: (id: string) => void
 }
 
-function FaceplateTile({ plate, selected, onPick }: TileProps) {
+function FaceplateTile({ plate, selected, onPick, frame }: TileProps) {
+  const dims = frame && initialMount(plate.id, frame)
+  const scale = dims ? Math.min(PREVIEW_WIDTH / dims.width, 180 / dims.height) : 1
   const palette = useRackPalette()
   const locale = useLocale()
   const t = rackPortsMessages[locale]
@@ -89,15 +95,15 @@ function FaceplateTile({ plate, selected, onPick }: TileProps) {
             sub-width plate keeps its fraction of the strip, so widths compare. */}
         <div
           className="[&>svg]:h-auto [&>svg]:w-full"
-          style={{ width: `${(100 * plate.colSpan) / RACK_COLUMNS}%` }}
+          style={{ width: `${100 * (dims ? dims.width * scale / PREVIEW_WIDTH : plate.colSpan / RACK_COLUMNS)}%` }}
         >
           <Faceplate
             faceplateId={plate.id}
             label={faceplateLabel(plate, locale)}
             status="unknown"
             ports={ports}
-            width={(PREVIEW_WIDTH * plate.colSpan) / RACK_COLUMNS}
-            height={plate.uHeight * PREVIEW_U}
+            width={dims ? dims.width * scale : (PREVIEW_WIDTH * plate.colSpan) / RACK_COLUMNS}
+            height={dims ? dims.height * scale : plate.uHeight * PREVIEW_U}
             revealed
           />
         </div>
@@ -105,7 +111,7 @@ function FaceplateTile({ plate, selected, onPick }: TileProps) {
       <div className="flex flex-col gap-0.5">
         <span className="text-xs text-foreground">{faceplateLabel(plate, locale)}</span>
         <span className="font-mono text-[10px] text-muted-foreground">
-          {plate.uHeight}U · {widthLabel[plate.colSpan] ?? `${plate.colSpan}/${RACK_COLUMNS}`} ·{' '}
+          {dims ? sizeLabel(dims) : <>{plate.uHeight}U · {widthLabel[plate.colSpan] ?? `${plate.colSpan}/${RACK_COLUMNS}`}</>} ·{' '}
           {t.portCount(plate.ports.length)}
         </span>
       </div>
@@ -114,6 +120,7 @@ function FaceplateTile({ plate, selected, onPick }: TileProps) {
 }
 
 interface Props {
+  frame?: RackSpace
   open: boolean
   /** Currently applied plate, highlighted in the grid. */
   value: string
@@ -123,7 +130,7 @@ interface Props {
   onClose: () => void
 }
 
-export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
+export function FaceplatePicker({ open, value, kind, onPick, onClose, frame }: Props) {
   const [query, setQuery] = useState('')
   const locale = useLocale()
   const t = rackPortsMessages[locale]
@@ -174,6 +181,7 @@ export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
                   <FaceplateTile
                     key={plate.id}
                     plate={plate}
+                    frame={frame}
                     selected={plate.id === value}
                     onPick={(id) => {
                       onPick(id)

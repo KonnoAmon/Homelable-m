@@ -92,6 +92,9 @@ def _parse(entry: str) -> dict:
         ports.extend(bank(**call))
     if "nasPorts(" in ports_source:
         ports = [{**p, "y": NAS_BAND} for p in ports]
+    band = re.search(r"\.map\(\(port\) => \(\{ \.\.\.port, y: ([\d.]+) \}\)\)", ports_source)
+    if band:
+        ports = [{**p, "y": float(band.group(1))} for p in ports]
     plate["ports"] = ports
     return plate
 

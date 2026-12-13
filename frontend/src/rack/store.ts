@@ -21,7 +21,8 @@ import {
   toRackDevice,
 } from '@/utils/rackSerializer'
 import { deviceTypeForFaceplate, getFaceplate, suggestFaceplate } from './faceplates'
-import { canPlace, clamp, findSlot, type Placement } from './layout'
+import { canPlace, clamp, findSlot, rackWidth, type Placement } from './layout'
+import { inOpening, initialMount, validRack } from './physical'
 import {
   RACK_COLUMNS,
   type Cable,
@@ -345,8 +346,8 @@ function withDeviceModel(
   if (STANDALONE || !device?.deviceId) return inventory
   return inventory.map((item) => {
     if (item.id !== device.deviceId) return item
-    const resized = !before || before.uHeight !== device.uHeight
-    const rewidened = !before || before.colSpan !== device.colSpan
+    const resized = !device.physical && (!before || before.uHeight !== device.uHeight)
+    const rewidened = !device.physical && (!before || before.colSpan !== device.colSpan)
     return {
       ...item,
       rackModel: {
@@ -500,7 +501,10 @@ export const useRackStore = create<RackState>((set, get) => {
         widthStandard: '19',
         numbering: 'bottom-up',
         style: { ...DEFAULT_RACK_STYLE },
-        position: { x: 80 + count * 620, y: 60 },
+        position: {
+          x: get().racks.reduce((x, r) => Math.max(x, r.position.x + rackWidth(r) + 94), 80),
+          y: 60,
+        },
         ...partial,
       }
       edit((s) => ({ racks: [...s.racks, rack], selectedRackId: id }))
@@ -513,6 +517,13 @@ export const useRackStore = create<RackState>((set, get) => {
       if (!rack) return false
 
       const next: Rack = { ...rack, ...patch }
+      if (next.physical && !validRack(next.physical)) return false
+      if (patch.physical !== rack.physical && 'physical' in patch) {
+        // Never reinterpret U coordinates or rearrange a measured layout on resize.
+        const space = next.physical
+        if (devices.some(d => d.rackId === id &&
+          (!space || !d.physical || !inOpening(space, d.physical)))) return false
+      }
       if (patch.uHeight !== undefined) {
         // The modal's min/max are hints the browser does not enforce on typed
         // input, and the height reached the store raw: 999 made every save fail
@@ -522,7 +533,7 @@ export const useRackStore = create<RackState>((set, get) => {
       }
 
       let relocated = devices
-      if (next.uHeight < rack.uHeight) {
+      if (!next.physical && next.uHeight < rack.uHeight) {
         const mounted = devices.filter((d) => d.rackId === id)
         const pushedOut = mounted.filter((d) => d.uStart + d.uHeight - 1 > next.uHeight)
         if (pushedOut.length > 0) {
@@ -589,6 +600,7 @@ export const useRackStore = create<RackState>((set, get) => {
       const plate = getFaceplate(desired.faceplateId ?? model?.faceplateId ?? item.suggestedFaceplateId)
       const modelled = model?.faceplateId === plate.id ? model : null
       const slot = findSlot(rack, devices, {
+        physical: desired.physical ?? (rack.physical && initialMount(plate.id, rack.physical)),
         uStart: desired.uStart ?? 1,
         uHeight: desired.uHeight ?? modelled?.uHeight ?? plate.uHeight,
         colStart: desired.colStart ?? 0,
@@ -630,6 +642,7 @@ export const useRackStore = create<RackState>((set, get) => {
 
       const plate = getFaceplate(faceplateId)
       const slot = findSlot(rack, devices, {
+        physical: desired.physical ?? (rack.physical && initialMount(plate.id, rack.physical)),
         uStart: desired.uStart ?? 1,
         uHeight: desired.uHeight ?? plate.uHeight,
         colStart: desired.colStart ?? 0,
@@ -656,6 +669,8 @@ export const useRackStore = create<RackState>((set, get) => {
       const { racks, devices } = get()
       const rack = racks.find((r) => r.id === rackId)
       if (!rack) return false
+      const moving = devices.find(d => d.id === deviceId)
+      if (!moving || !!moving.physical !== !!rack.physical) return false
       if (!canPlace(rack, devices, desired, deviceId)) return false
       edit((s) => ({
         devices: s.devices.map((d) => (d.id === deviceId ? { ...d, rackId, ...desired } : d)),
@@ -670,7 +685,10 @@ export const useRackStore = create<RackState>((set, get) => {
       if (!device || !rack) return false
 
       const next = { ...device, ...patch }
+      if (!!next.physical !== !!rack.physical) return false
+      if (rack.physical && !canPlace(rack, devices, next, id)) return false
       const geometryChanged =
+        next.rackId !== device.rackId ||
         next.uStart !== device.uStart ||
         next.uHeight !== device.uHeight ||
         next.colStart !== device.colStart ||
@@ -695,7 +713,8 @@ export const useRackStore = create<RackState>((set, get) => {
       const device = devices.find((d) => d.id === deviceId)
       // Accessories are rack furniture with no inventory row behind them, so
       // there is nothing to repoint.
-      if (!device?.deviceId) return false
+      if (!device || (!device.deviceId &&
+        !(device.physical && getFaceplate(device.faceplateId).kind === 'device'))) return false
       const entry = inventory.find((i) => i.id === entryId)
       if (!entry) return false
       if (entry.id === device.deviceId) return true

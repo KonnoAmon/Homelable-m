@@ -9,6 +9,7 @@ import {
 } from '../faceplates'
 import { UNRACKABLE_TYPES } from '@/utils/rackable'
 import { RACK_COLUMNS, type PortType } from '@/types'
+import { faceplateLabel } from '@/i18n/rackPorts'
 
 const ALLOWED_PORT_TYPES: PortType[] = ['rj45', 'sfp', 'sfp+']
 
@@ -87,6 +88,23 @@ describe('faceplate catalog', () => {
       expect(plate.ports).toHaveLength(0)
       expect(plate.elements.some((e) => e.kind === 'outlets')).toBe(true)
     }
+  })
+
+  it.each([
+    ['industrial-pc', 'computer', '无风扇工控机', 2, 0],
+    ['ups-desktop', 'ups', '桌面式 UPS', 0, 0],
+    ['apc-bk650m2-ch', 'ups', 'APC Back-UPS BK650M2-CH（4 插孔）', 0, 4],
+    ['power-strip', 'pdu', '横式 PDU 插排（6 位）', 0, 6],
+    ['power-strip-vertical', 'pdu', '竖向 PDU 插排（6 位）', 0, 6],
+  ] as const)('registers %s as a localized device panel', (id, type, zhLabel, ports, outlets) => {
+    const plate = getFaceplate(id)
+    expect(plate).toMatchObject({ id, kind: 'device' })
+    expect(deviceTypeForFaceplate(id)).toBe(type)
+    expect(faceplateLabel(plate, 'en')).toBe(plate.label)
+    expect(faceplateLabel(plate, 'zh-CN')).toBe(zhLabel)
+    expect(plate.ports.map((port) => port.type)).toEqual(Array(ports).fill('rj45'))
+    expect(plate.elements.reduce((count, el) => count + (el.kind === 'outlets' ? el.count : 0), 0))
+      .toBe(outlets)
   })
 
   it('keeps the desktop NAS boxes narrow and tall, one bay column each', () => {

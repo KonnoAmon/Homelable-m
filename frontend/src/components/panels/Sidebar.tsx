@@ -13,6 +13,7 @@ import { useUiStore } from '@/stores/uiStore'
 import { useDocsStore } from '@/documentation/store'
 import { AccessoryTray } from '@/rack/components/AccessoryTray'
 import { useRackStore } from '@/rack/store'
+import { homeRackMessages } from '@/i18n/homeRack'
 import { freeUnits } from '@/rack/layout'
 import type { Design } from '@/types'
 import { toast } from 'sonner'
@@ -444,8 +445,10 @@ function RackStats() {
   const devices = useRackStore((s) => s.devices)
   const cables = useRackStore((s) => s.cables)
 
-  const free = racks.reduce((sum, rack) => sum + freeUnits(rack, devices), 0)
-  const total = racks.reduce((sum, rack) => sum + rack.uHeight, 0)
+  const home = homeRackMessages[useLocale()]
+  const standard = racks.filter(r => !r.physical)
+  const free = standard.reduce((sum, rack) => sum + freeUnits(rack, devices), 0)
+  const total = standard.reduce((sum, rack) => sum + rack.uHeight, 0)
 
   return (
     <div className="px-3 py-2 border-t border-border text-xs text-muted-foreground space-y-0.5">
@@ -461,10 +464,18 @@ function RackStats() {
         <span>{t.cables}</span>
         <span className="text-foreground font-mono">{cables.length}</span>
       </div>
-      <div className="flex justify-between">
-        <span className="text-success">{t.free}</span>
-        <span className="font-mono text-success">{free}U / {total}U</span>
-      </div>
+      {total > 0 && (
+        <div className="flex justify-between">
+          <span className="text-success">{t.free}</span>
+          <span className="font-mono text-success">{free}U / {total}U</span>
+        </div>
+      )}
+      {racks.length > standard.length && (
+        <div className="flex justify-between">
+          <span>{home.frameCount}</span>
+          <span className="font-mono text-foreground">{racks.length - standard.length}</span>
+        </div>
+      )}
     </div>
   )
 }

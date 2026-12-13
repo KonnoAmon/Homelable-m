@@ -116,6 +116,7 @@ class Rack(Base):
     design_id: Mapped[str] = mapped_column(String, ForeignKey("designs.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String, nullable=False)
     u_height: Mapped[int] = mapped_column(Integer, default=42)
+    physical: Mapped[dict[str, int | None] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # "19" or "10" (inches). Drives the drawn inner width.
     width_standard: Mapped[str] = mapped_column(String, default="19")
     # "bottom-up" or "top-down" — printed U labels only, never storage order.
@@ -153,6 +154,7 @@ class RackDevice(Base):
     # 12-column horizontal grid: full = 12, half = 6, third = 4, quarter = 3.
     col_start: Mapped[int] = mapped_column(Integer, default=0)
     col_span: Mapped[int] = mapped_column(Integer, default=12)
+    physical: Mapped[dict[str, int] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     faceplate_id: Mapped[str] = mapped_column(String, nullable=False, default="blank-1u")
     color: Mapped[str | None] = mapped_column(String, nullable=True)
     # Colour overrides; NULL leaves the renderer's defaults.

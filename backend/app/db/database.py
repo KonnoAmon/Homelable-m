@@ -455,6 +455,11 @@ async def init_db() -> None:
         for label, sql in RACK_DEVICE_COLOR_MIGRATIONS:
             await _try_migrate(conn, sql, label=label)
 
+        for table in ("racks", "rack_devices"):
+            await _try_migrate(
+                conn, f"ALTER TABLE {table} ADD COLUMN physical JSON", label=f"{table}.physical"
+            )
+
         await _try_migrate(
             conn,
             "ALTER TABLE rack_devices ADD COLUMN port_visibility TEXT NOT NULL DEFAULT 'auto'",

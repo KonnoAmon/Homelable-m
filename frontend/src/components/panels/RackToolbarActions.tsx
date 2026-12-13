@@ -10,6 +10,7 @@ import { Cable, Eye, EyeOff, Link2, MousePointer2, Plus, Tag, Trash2, X } from '
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { HomeRackButton } from '@/rack/components/HomeRackButton'
 import { useRackStore } from '@/rack/store'
 import { useRackPalette } from '@/rack/rackTheme'
 import { loadNetworkLinks } from '@/rack/networkLinks'
@@ -75,6 +76,7 @@ export function RackToolbarActions() {
       <Button size="sm" variant="ghost" className={ghost} onClick={() => addRack({ style: palette.defaultRackStyle })}>
         <Plus size={14} /> {t.addRack}
       </Button>
+      <HomeRackButton />
 
       <Button
         size="sm"

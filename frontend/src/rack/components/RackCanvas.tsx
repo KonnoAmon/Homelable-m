@@ -30,6 +30,7 @@ import { useAutoStatusRefresh } from '../useAutoStatusRefresh'
 import { CableLayer } from './CableLayer'
 import { RackDeviceModal } from './RackDeviceModal'
 import { RackFlowNode } from './RackFlowNode'
+import { HomeRackButton } from './HomeRackButton'
 import { RackSettingsModal } from './RackSettingsModal'
 
 const nodeTypes = { rack: RackFlowNode }
@@ -198,7 +199,8 @@ function RackCanvasInner() {
         // on top and swallows the clicks as a canvas drag.
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 text-center">
           <p className="text-sm text-muted-foreground">{t.empty}</p>
-          <div className="pointer-events-auto flex gap-2">
+          <div className="pointer-events-auto flex flex-wrap justify-center gap-2">
+            <HomeRackButton example />
             <button
               type="button"
               onClick={() => addRack({ style: palette.defaultRackStyle })}

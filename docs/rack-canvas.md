@@ -15,6 +15,21 @@ lands on.
 
 ---
 
+## 家庭机架与非标准尺寸
+
+新建机架画布后点 **家庭机架示例**，或在顶栏点 **家庭机架** 添加空框架。双击框架调整宽、深、高。预设的 509 × 300 × 512 mm 为外尺寸。请实测立柱内侧的净尺寸，留空的项按对应外尺寸估算。只有空架可以切换毫米与标准 U 位布局。
+
+- 点击或拖入左侧模板即可试排，不会新增库存。双击设备可关联清单，修改尺寸和位置，或交换宽深。设备能并排或贴着层板放置。移动层板时，其他设备留在原位。拖动会寻找最近空位。点 **保存** 保留布局。
+- 正视图检查重叠、边界和净深。竖向 PDU 占用净宽。插孔仅供示意，未模拟电气连接、承重、插头空间或散热。通用模板和层板尺寸请按实物调整。
+- [群晖 DS423+](https://kb.synology.com/en-ca/HIGs/DS423p_HIG/1) 的宽深高为 199 × 223 × 166 mm。[APC BK650M2-CH](https://www.proface.com/en/product/spec/BK650M2-CH) 长边朝前为 286 × 171 × 105 mm。
+- 设备模板、托盘和拖放交互参考了 [Rackula](https://github.com/RackulaLives/Rackula#how-racks-work)。毫米布局和 SVG 面板独立实现，未引入第三方代码或设备图片。
+
+## Home racks in millimetres
+
+Choose **Home rack example** on an empty rack canvas, or **Home rack** in the toolbar. Double-click the frame to enter outer and usable dimensions in width × depth × height order. Each missing clearance defaults to an estimate based on the outer size. Switch units on an empty rack only.
+
+Click or drag a template to plan without adding inventory. Double-click to link a device, set dimensions and offsets or swap width and depth. Dragging snaps to the nearest free position. Shelves move independently. The front view checks overlap and usable depth. Allow for plugs, cooling and supports separately. Outlets are illustrative. Save the canvas to keep the layout.
+
 ## Feature Overview
 
 - **Racks** — any U height, 19" or 10" wide, bottom-up or top-down numbering, per-rack frame / rail / interior colours, open or enclosed.
@@ -232,7 +247,7 @@ diagram's online/offline tally. **PNG export** works here too.
 ## Known limits
 
 - **Front view only** — no rear view, no half-depth pairing.
-- No 0U side-mounted PDU.
+- A vertical strip occupies its measured width in a home rack. Standard racks have no dedicated 0U side channel.
 - No power draw or outlet budgeting.
 - No undo/redo on a rack canvas (the diagram canvas keeps its own).
 - Rack canvases are not shown by the read-only [Live View](../README.md#live-view-read-only-public-canvas).

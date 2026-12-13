@@ -249,6 +249,13 @@ def test_rack_block_prints_the_span_of_units():
     assert md == "Rack **Rack-A**, U12–U14, full width."
 
 
+def test_rack_block_uses_mm_instead_of_grid_defaults_for_a_physical_mount():
+    p = {"width": 160, "depth": 120, "height": 52, "left": 12, "bottom": 74}
+    md = t.block_rack(_device(), rack={"name": "Home", "physical": p, "u_start": 1, "col_span": 12})
+    assert "160 × 120 × 52 mm" in md and "12 mm from the left, 74 mm from the bottom" in md
+    assert "U1" not in md and "full width" not in md
+
+
 def test_rack_block_collapses_a_single_unit():
     md = t.block_rack(_device(), rack={"name": "Rack-A", "u_start": 7, "u_height": 1, "col_span": 6})
     assert "U7," in md and "–" not in md
