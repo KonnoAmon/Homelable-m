@@ -78,6 +78,7 @@ export function exportCanvasToYaml(nodes: Node<NodeData>[], edges: Edge<EdgeData
 
     if (d.custom_icon) entry.nodeIcon = d.custom_icon
     if (d.hostname) entry.hostname = d.hostname
+    if (d.os) entry.os = d.os
     if (d.ip) entry.ipAddress = d.ip
     if (d.check_method && d.check_method !== 'none') entry.checkMethod = d.check_method
     if (d.check_target) entry.checkTarget = d.check_target

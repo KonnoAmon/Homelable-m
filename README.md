@@ -1,3 +1,35 @@
+# Homelable-m
+
+在浏览器里把路由器、交换机、服务器和 Docker 容器画在同一张图上。用 YAML 清单生成拓扑，拖动宿主机时，内部容器一起移动。再次导入时，新设备排在已有图的右侧，已摆好的设备保留原位。
+
+[使用示例与开发计划](docs/homelable-m.md) · [示例清单](frontend/src/data/homelable-m.yaml) · [MIT 许可证](LICENSE)
+
+## 运行离线演示
+
+在安装了 Node.js 22.12+ 和 npm 的 macOS 或 Linux 上执行以下命令。
+
+```bash
+git clone https://github.com/KonnoAmon/Homelable-m.git
+cd Homelable-m/frontend
+npm ci
+npm run dev:demo
+```
+
+打开 [本地画布](http://127.0.0.1:5178/)。首次进入时可看到 5 台示例设备和 3 个容器。拖动“应用服务器”，点击 **Save**，刷新后检查布局。新建空白画布后可点击 **Import** 导入自己的清单。
+
+- 演示数据只保存在当前浏览器。**Export** 导出拓扑和设备字段，手动坐标通过 **Save** 保存。
+- 当前按同一画布内的名称去重。同名条目会跳过。通用 Docker 主机自动同步仍在规划中。
+- 运行本项目的修改版请使用本仓库源码。原项目的安装脚本和预构建镜像指向上游版本。
+
+## 来源与许可
+
+[KonnoAmon/Homelable-m](https://github.com/KonnoAmon/Homelable-m) 是基于 [Pouzor/homelable v3.8.0](https://github.com/Pouzor/homelable/tree/v3.8.0) 独立维护的 Fork。此分支新增离线清单演示、Docker 容器嵌套排版、增量导入布局保护和操作系统字段的 YAML 往返支持。
+
+原项目版权归属 **Copyright (c) 2026 Remy Jardinet**。本项目及本分支修改沿用 [MIT License](LICENSE)。分发软件副本或其实质部分时，请一并保留原版权声明与完整许可文本。第三方依赖和素材遵循各自的许可。
+
+<details>
+<summary>展开上游 Homelable v3.8.0 原始说明（徽章、安装脚本和镜像均属于上游）</summary>
+
 <h1 align="center"><img src="docs/logo/icon-inline.svg" alt="Homelable" width="58" align="middle" />&nbsp;Homelable</h1>
 
 <p align="center">
@@ -538,3 +570,5 @@ Or add it manually to `~/.claude.json`:
 - The MCP server communicates with the backend over the internal Docker network — the backend API is never directly exposed to MCP clients.
 
 ---
+
+</details>

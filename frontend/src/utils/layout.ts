@@ -8,8 +8,8 @@ const NODE_HEIGHT = 52
 
 const PEER_TYPES = new Set(['proxmox', 'switch'])
 
-// Boxes whose footprint is their own size, not the fixed node card: a proxmox
-// host and the two zone kinds. Dagre must see the real box or it packs them
+// Hosts with nested devices and both zone kinds can be wider than a card.
+// Dagre must see the real box or it packs them
 // on top of each other (#326). The fallbacks match the store's defaults.
 const BOX_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   proxmox: { w: 300, h: 200 },
@@ -18,7 +18,9 @@ const BOX_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
 }
 
 function layoutSize(node: Node<NodeData>): { w: number; h: number } {
-  const box = BOX_DEFAULT_SIZE[node.type ?? '']
+  const box = node.data.type === 'docker_host' && node.data.container_mode
+    ? BOX_DEFAULT_SIZE.proxmox
+    : BOX_DEFAULT_SIZE[node.type ?? '']
   if (!box) return { w: NODE_WIDTH, h: NODE_HEIGHT }
   return {
     w: node.width ?? node.measured?.width ?? box.w,

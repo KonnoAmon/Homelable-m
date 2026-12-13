@@ -4,6 +4,7 @@ import type { NodeData, EdgeData, NodeProperty } from '@/types'
 import type { YamlNode, YamlNodeConnection } from '@/types/yaml'
 import { generateUUID } from '@/utils/uuid'
 import { applyDagreLayout } from '@/utils/layout'
+import { placeDockerChildren } from '@/utils/importDockerHosts'
 import { migrateClusterHandles } from '@/utils/canvasSerializer'
 import { normalizePortLabels } from '@/utils/handleUtils'
 
@@ -84,10 +85,51 @@ function yamlNodeStyle(raw: unknown): NodeStyle | undefined {
   return Object.keys(style).length > 0 ? (style as NodeStyle) : undefined
 }
 
+// Space kept between the existing canvas and the imported block. The imported
+// nodes get their own layout pass, so this is the only thing placing them apart.
+const IMPORT_GAP = 80
+
+// A node with no explicit or measured size still needs a footprint for the
+// right-edge calculation; 180 is the plain node card used by the layout pass.
+const FALLBACK_NODE_WIDTH = 180
+
+/** The X of a node in canvas coordinates (child positions are parent-relative). */
+function absoluteX(node: Node<NodeData>, byId: Map<string, Node<NodeData>>): number {
+  let x = node.position.x
+  let current = node
+  const seen = new Set<string>()
+  while (current.parentId && !seen.has(current.parentId)) {
+    const parent = byId.get(current.parentId)
+    if (!parent) break
+    seen.add(current.parentId)
+    x += parent.position.x
+    current = parent
+  }
+  return x
+}
+
+/**
+ * The right edge of everything already on the canvas. Uses absolute positions so
+ * a negative offset or a nested child is treated as part of the drawing, and the
+ * measured/explicit width when the browser has one.
+ */
+function rightmostEdge(nodes: Node<NodeData>[]): number | null {
+  if (nodes.length === 0) return null
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  let right = -Infinity
+  for (const node of nodes) {
+    const width = node.width ?? node.measured?.width ?? FALLBACK_NODE_WIDTH
+    right = Math.max(right, absoluteX(node, byId) + width)
+  }
+  return Number.isFinite(right) ? right : null
+}
+
 /**
  * Parse a YAML string and merge the resulting nodes/edges into the existing canvas.
  * - Nodes with the same label as an existing node are skipped (no duplicates).
- * - Positions are computed via dagre auto-layout over the full merged set.
+ * - An all-duplicate import returns the canvas untouched.
+ * - Only the imported top-level nodes are laid out, then shifted to the right of
+ *   the existing drawing. Child positions stay relative to the parent.
  */
 export function parseYamlToCanvas(
   yamlString: string,
@@ -146,6 +188,9 @@ export function parseYamlToCanvas(
       status: 'unknown',
       services: [],
       ...(yn.hostname ? { hostname: yn.hostname } : {}),
+      // Old files have no `os`; a hand-edited non-string is ignored rather than
+      // cast into the node's inventory fields.
+      ...(typeof yn.os === 'string' ? { os: yn.os } : {}),
       ...(yn.ipAddress ? { ip: yn.ipAddress } : {}),
       ...(yn.checkMethod ? { check_method: yn.checkMethod } : {}),
       ...(yn.checkTarget ? { check_target: yn.checkTarget } : {}),
@@ -270,14 +315,33 @@ export function parseYamlToCanvas(
     }
   }
 
-  // Merge and apply layout
-  const mergedNodes = [...existingNodes, ...newNodes]
+  // Nothing new: a repeated import must not rerun layout or otherwise move the
+  // canvas the user already arranged.
+  if (newNodes.length === 0) {
+    return { nodes: existingNodes, edges: existingEdges, imported: 0 }
+  }
+
   const mergedEdges = [...existingEdges, ...newEdges]
-  const laidOut = applyDagreLayout(mergedNodes, mergedEdges)
+
+  // A container box can grow when a new child is appended. Use that updated
+  // size when reserving space, without moving any existing card.
+  const prepared = placeDockerChildren(existingNodes, newNodes)
+  const kept = prepared.slice(0, existingNodes.length)
+  const incoming = prepared.slice(existingNodes.length)
+  const roots = incoming.filter((node) => !node.parentId)
+  const laidOut = roots.length ? applyDagreLayout(roots, newEdges) : []
+  const right = rightmostEdge(kept)
+  const dx = right === null || !laidOut.length
+    ? 0
+    : right + IMPORT_GAP - Math.min(...laidOut.map((node) => node.position.x))
+  const placed = new Map(laidOut.map((node) => [
+    node.id, { ...node, position: { x: node.position.x + dx, y: node.position.y } },
+  ]))
+  const mergedNodes = [...kept, ...incoming.map((node) => placed.get(node.id) ?? node)]
 
   // Cluster links are imported on the legacy 'cluster-left/right' handles;
   // remap them to the per-side connection points (and give the side a point).
-  const migrated = migrateClusterHandles(laidOut, mergedEdges)
+  const migrated = migrateClusterHandles(mergedNodes, mergedEdges)
 
   return { nodes: migrated.nodes, edges: migrated.edges, imported: newNodes.length }
 }

@@ -15,6 +15,7 @@ export interface YamlNode {
   nodeIcon?: string
   label: string
   hostname?: string
+  os?: string
   ipAddress?: string
   checkMethod?: CheckMethod
   checkTarget?: string

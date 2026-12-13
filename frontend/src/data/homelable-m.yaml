@@ -1,0 +1,72 @@
+# 虚构的离线样例。label 在同一画布中唯一，parent 表示部署归属，links 表示连线。
+- nodeType: router
+  label: 边界路由器
+  ipAddress: 192.0.2.1
+  checkMethod: none
+  links:
+    - { label: 核心交换机, linkType: ethernet, linkLabel: 10 GbE }
+
+- nodeType: switch
+  label: 核心交换机
+  ipAddress: 192.0.2.2
+  checkMethod: none
+  bottomHandles: 3
+  links:
+    - { label: 存储服务器, sourceHandle: bottom, linkType: fibre }
+    - { label: 应用服务器, sourceHandle: bottom-2, linkType: ethernet }
+    - { label: 无线接入点, sourceHandle: bottom-3, linkType: ethernet }
+
+- nodeType: nas
+  label: 存储服务器
+  hostname: storage.example
+  ipAddress: 192.0.2.10
+  os: TrueNAS SCALE
+  checkMethod: none
+  properties:
+    - { key: 系统, value: TrueNAS SCALE }
+    - { key: 容量, value: 16 TB }
+
+- nodeType: docker_host
+  label: 应用服务器
+  hostname: apps.example
+  ipAddress: 192.0.2.20
+  os: Ubuntu 24.04 LTS
+  cpuCore: 8
+  ram: 32
+  checkMethod: none
+  notes: 虚构的演示主机。所有容器均为样例，不执行探测。
+  properties:
+    - { key: 环境, value: '测试 · Ubuntu 24.04 LTS' }
+    - { key: 配置, value: '8 核 · 32 GB · Docker' }
+
+- nodeType: docker_container
+  label: Web 入口
+  parent: { label: 应用服务器, linkType: virtual }
+  checkMethod: none
+  properties:
+    - { key: 镜像, value: 'nginx:alpine' }
+    - { key: 端口, value: '8080 → 80' }
+
+- nodeType: docker_container
+  label: 业务数据库
+  parent: { label: 应用服务器, linkType: virtual }
+  checkMethod: none
+  properties:
+    - { key: 镜像, value: 'postgres:17' }
+    - { key: 端口, value: '5432 · 内部' }
+
+- nodeType: docker_container
+  label: 缓存
+  parent: { label: 应用服务器, linkType: virtual }
+  checkMethod: none
+  properties:
+    - { key: 镜像, value: 'redis:7' }
+    - { key: 端口, value: '6379 · 内部' }
+
+- nodeType: ap
+  label: 无线接入点
+  ipAddress: 192.0.2.30
+  checkMethod: none
+  properties:
+    - { key: 区域, value: 办公区 }
+    - { key: 网络, value: VLAN 30 }

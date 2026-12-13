@@ -192,9 +192,17 @@ export function rewireEdgesForCollapse(
     return null
   }
 
+  // An unlabeled virtual edge is redundant inside the Docker host box.
+  // Keep the stored relation for export, and keep explicit links visible.
+  const dockerParents = new Map<string, string>()
+  for (const node of nodes) {
+    if (node.data.type === 'docker_container' && node.parentId) dockerParents.set(node.id, node.parentId)
+  }
   const seen = new Set<string>()
   const out: Edge<EdgeData>[] = []
   for (const e of edges) {
+    if ((e.data?.type ?? e.type) === 'virtual' && !e.data?.label &&
+        (dockerParents.get(e.target) === e.source || dockerParents.get(e.source) === e.target)) continue
     const src = nearestVisible(e.source)
     const tgt = nearestVisible(e.target)
     if (src === null || tgt === null) continue

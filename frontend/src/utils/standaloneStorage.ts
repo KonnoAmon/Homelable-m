@@ -203,13 +203,13 @@ function writeDesigns(designs: Design[]): void {
  * Guarantee at least one design exists and return the full list.
  * Migrates a legacy single-canvas install into a default design on first run.
  */
-export function ensureSeed(): Design[] {
+export function ensureSeed(initialCanvas?: () => StandaloneCanvas): Design[] {
   const existing = listDesigns()
   if (existing.length > 0) return existing
 
   const design: Design = {
     id: generateUUID(),
-    name: 'My Homelab',
+    name: initialCanvas ? '示例网络' : 'My Homelab',
     design_type: 'network',
     icon: null,
     created_at: nowIso(),
@@ -222,6 +222,8 @@ export function ensureSeed(): Design[] {
   if (legacy && localStorage.getItem(canvasKey(design.id)) === null) {
     localStorage.setItem(canvasKey(design.id), JSON.stringify(legacy))
     localStorage.removeItem(LEGACY_CANVAS_KEY)
+  } else if (initialCanvas) {
+    saveCanvas(design.id, initialCanvas())
   }
   return [design]
 }

@@ -51,6 +51,7 @@ import { selectInterfaceIsLight, useThemeStore } from '@/stores/themeStore'
 import { canvasApi, designsApi, liveviewApi, scanApi } from '@/api/client'
 import * as standaloneStorage from '@/utils/standaloneStorage'
 import { demoNodes, demoEdges } from '@/utils/demoData'
+import demoInventory from '@/data/homelable-m.yaml?raw'
 import { decideCanvasLoad, isNewUserCanvas } from '@/utils/canvasLoadDecision'
 import { WalkthroughActionsProvider, type WalkthroughActionApi } from '@/walkthrough/actions'
 import { WalkthroughInvite } from '@/walkthrough/WalkthroughInvite'
@@ -78,6 +79,7 @@ import { buildProxmoxClusterEdges } from '@/components/proxmox/clusterEdges'
 import { groupProxmoxGuests, layoutProxmoxContainers, measureProxmoxContainers } from '@/utils/proxmoxContainerLayout'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
+const LOCAL_DEMO = STANDALONE && import.meta.env.MODE === 'homelable-m'
 
 export default function App() {
   const { loadCanvas, applyLayout, markSaved, markUnsaved, hasUnsavedChanges, editSeq, selectedNodeId, selectedNodeIds, addNode, updateNode, deleteNode, onConnect, updateEdge, deleteEdge, setProxmoxContainerMode, setNodeZIndex, editingGroupRectId, setEditingGroupRectId, editingTextId, setEditingTextId, nodes, edges, snapshotHistory, undo, redo, addNodesToGroup, addNodesToContainer, addNodesToZone, importZoneSubnet, floorMap, setFloorMap } = useCanvasStore()
@@ -299,6 +301,10 @@ export default function App() {
       if (saved.custom_style) setCustomStyle(saved.custom_style)
       setFloorMap(null)
       loadCanvas([], [])
+    } else if (LOCAL_DEMO) {
+      // Only the first design is seeded. A new design is an empty workspace.
+      setFloorMap(null)
+      loadCanvas([], [])
     } else {
       setFloorMap(null)
       loadCanvas(demoNodes, demoEdges)
@@ -333,7 +339,9 @@ export default function App() {
     // a known design and fall back to the current/default one.
     const urlDesignId = getDesignIdFromUrl()
     if (STANDALONE) {
-      const designs = standaloneStorage.ensureSeed()
+      const designs = standaloneStorage.ensureSeed(
+        LOCAL_DEMO ? () => parseYamlToCanvas(demoInventory, [], []) : undefined,
+      )
       setDesigns(designs)
       const fromUrl = urlDesignId && designs.some((d) => d.id === urlDesignId) ? urlDesignId : null
       const targetId = fromUrl ?? activeDesignId ?? designs[0]?.id
@@ -847,6 +855,10 @@ export default function App() {
   const handleImportYaml = useCallback((content: string) => {
     try {
       const { nodes: merged, edges: mergedEdges, imported } = parseYamlToCanvas(content, nodes, edges)
+      if (!imported) {
+        toast.info('No new nodes to import')
+        return
+      }
       // applyLayout keeps undo history so an import can be reverted; loadCanvas
       // would wipe it (#280).
       applyLayout(merged, mergedEdges)
@@ -1637,7 +1649,7 @@ export default function App() {
         />
 
         <Toaster theme={interfaceIsLight ? 'light' : 'dark'} position="bottom-right" />
-        <WalkthroughInvite />
+        {!LOCAL_DEMO && <WalkthroughInvite />}
         <WalkthroughOverlay />
       </ReactFlowProvider>
     </TooltipProvider>

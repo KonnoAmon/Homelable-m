@@ -67,6 +67,33 @@ describe('parseYamlToCanvas', () => {
     expect(d.disk_gb).toBe(2000)
   })
 
+  it('parses an optional os string and ignores a non-string one', () => {
+    const yaml = `
+- nodeType: server
+  label: "WithOS"
+  hostname: "srv.local"
+  os: "Ubuntu 24.04"
+- nodeType: server
+  label: "NumericOS"
+  os: 42
+- nodeType: server
+  label: "NoOS"
+`
+    const { nodes } = parseYamlToCanvas(yaml, empty, emptyEdges)
+    expect(nodes.find((n) => n.data.label === 'WithOS')!.data.os).toBe('Ubuntu 24.04')
+    expect(nodes.find((n) => n.data.label === 'NumericOS')!.data.os).toBeUndefined()
+    expect(nodes.find((n) => n.data.label === 'NoOS')!.data.os).toBeUndefined()
+  })
+
+  it('round-trips os through export → import', () => {
+    const srv: Node<NodeData> = {
+      id: 'srv', type: 'server', position: { x: 0, y: 0 },
+      data: { label: 'Srv', type: 'server', status: 'online', services: [], os: 'Debian 12' },
+    }
+    const { nodes } = parseYamlToCanvas(exportCanvasToYaml([srv], []), empty, emptyEdges)
+    expect(nodes[0].data.os).toBe('Debian 12')
+  })
+
   // A node draws its `properties`; the hardware fields are inventory data. An
   // import that set `show_hardware` alone showed the specs until the first
   // save, then lost them — so the specs arrive as properties instead.
@@ -302,6 +329,78 @@ describe('parseYamlToCanvas', () => {
     // A already exists so it's skipped, no new edge created
     const { edges } = parseYamlToCanvas(yaml, existing, existingEdge)
     expect(edges).toHaveLength(1)
+  })
+
+  it('returns the canvas untouched when every label already exists', () => {
+    const existing: Node<NodeData>[] = [{
+      id: 'existing-1',
+      type: 'proxmox',
+      position: { x: -500, y: -120 },
+      width: 300,
+      measured: { width: 320, height: 220 },
+      data: { label: 'PVE1', type: 'proxmox', status: 'online', services: [] },
+    }]
+    const existingEdges: Edge<EdgeData>[] = [{
+      id: 'e1', source: 'existing-1', target: 'elsewhere', type: 'virtual',
+      data: { type: 'virtual' },
+    }]
+    const yaml = `- nodeType: proxmox\n  label: "PVE1"\n`
+
+    const { nodes, edges, imported } = parseYamlToCanvas(yaml, existing, existingEdges)
+    expect(imported).toBe(0)
+    expect(nodes).toBe(existing)
+    expect(edges).toBe(existingEdges)
+  })
+
+  it('places new top-level nodes right of the existing drawing without moving it', () => {
+    const existing: Node<NodeData>[] = [
+      {
+        id: 'wide', type: 'server', position: { x: -700, y: -50 }, width: 260,
+        data: { label: 'Wide', type: 'server', status: 'online', services: [] },
+      },
+      {
+        id: 'measured', type: 'server', position: { x: -300, y: 80 }, measured: { width: 400, height: 60 },
+        data: { label: 'Measured', type: 'server', status: 'online', services: [] },
+      },
+    ]
+    const yaml = `- nodeType: router\n  label: "NewRouter"\n`
+
+    const { nodes } = parseYamlToCanvas(yaml, existing, emptyEdges)
+    const wide = nodes.find((n) => n.id === 'wide')!
+    const measured = nodes.find((n) => n.id === 'measured')!
+    const added = nodes.find((n) => n.data.label === 'NewRouter')!
+
+    expect(wide.position).toEqual({ x: -700, y: -50 })
+    expect(measured.position).toEqual({ x: -300, y: 80 })
+    // The measured node's right edge is at 100; the new node starts beyond it.
+    expect(added.position.x).toBeGreaterThan(100)
+  })
+
+  it('keeps new children at their parent-relative coordinates', () => {
+    const existing: Node<NodeData>[] = [{
+      id: 'old', type: 'server', position: { x: -200, y: -100 }, width: 240,
+      data: { label: 'Old', type: 'server', status: 'online', services: [] },
+    }]
+    const yaml = `
+- nodeType: proxmox
+  label: "NewHost"
+- nodeType: vm
+  label: "NewVM"
+  parent:
+    label: "NewHost"
+    linkType: virtual
+`
+
+    const { nodes } = parseYamlToCanvas(yaml, existing, emptyEdges)
+    const old = nodes.find((n) => n.id === 'old')!
+    const host = nodes.find((n) => n.data.label === 'NewHost')!
+    const vm = nodes.find((n) => n.data.label === 'NewVM')!
+
+    expect(old.position).toEqual({ x: -200, y: -100 })
+    expect(vm.parentId).toBe(host.id)
+    expect(vm.position).toEqual({ x: 0, y: 0 })
+    // The host moves right of the old node's right edge (40), the child does not.
+    expect(host.position.x).toBeGreaterThan(40)
   })
 
   it('throws on invalid YAML', () => {
