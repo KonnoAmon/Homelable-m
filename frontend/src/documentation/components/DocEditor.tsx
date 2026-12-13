@@ -7,6 +7,8 @@ import { caretPoint, placeMenu, type CaretPoint, type Placement } from '@/docume
 import { useDocHistory } from '@/documentation/history'
 import { IMAGE_TYPES, LINKED_TYPES, SUPPORTED_LABEL, isSupportedMedia, mediaMarkdown, uploadError } from '@/documentation/media'
 import { Button } from '@/components/ui/button'
+import { useLocale } from '@/lib/locale'
+import { docEditorMessages } from '@/i18n/docEditor'
 import { cn } from '@/lib/utils'
 import { Markdown } from '../markdown/Markdown'
 import type { LinkableDevice, LinkableDoc } from '../wikilinks'
@@ -43,22 +45,22 @@ interface Props {
   devices?: LinkableDevice[]
 }
 
-const GENERATED_BLOCKS: { id: string; label: string; hint: string; block: string }[] = [
-  { id: 'device', label: '/device', hint: 'Device Information table, from the current facts', block: 'device-info' },
-  { id: 'services', label: '/services', hint: 'One section per fingerprinted service', block: 'services' },
-  { id: 'hardware', label: '/hardware', hint: 'CPU, RAM and disk', block: 'hardware' },
-  { id: 'network', label: '/network', hint: 'Subnet, neighbours, exposure', block: 'network' },
-  { id: 'rack', label: '/rack', hint: 'Rack and zone placement', block: 'rack' },
-  { id: 'properties', label: '/properties', hint: 'The device custom properties', block: 'properties' },
+const GENERATED_BLOCKS: { id: string; label: string; block: string }[] = [
+  { id: 'device', label: '/device', block: 'device-info' },
+  { id: 'services', label: '/services', block: 'services' },
+  { id: 'hardware', label: '/hardware', block: 'hardware' },
+  { id: 'network', label: '/network', block: 'network' },
+  { id: 'rack', label: '/rack', block: 'rack' },
+  { id: 'properties', label: '/properties', block: 'properties' },
 ]
 
-const PLAIN_SNIPPETS: SlashCommand[] = [
-  { id: 'table', label: '/table', hint: 'An empty three-column table', insert: () => '| | | |\n|---|---|---|\n| | | |\n' },
-  { id: 'task', label: '/task', hint: 'A checklist', insert: () => '- [ ] \n- [ ] \n' },
-  { id: 'callout', label: '/callout', hint: 'A highlighted note', insert: () => '> [!note]\n> \n' },
-  { id: 'link', label: '/link', hint: 'A link to another document', insert: () => '[[doc:]]' },
-  { id: 'device-link', label: '/device-link', hint: 'A link to a device document', insert: () => '[[device:]]' },
-  { id: 'date', label: '/date', hint: "Today's date", insert: () => new Date().toISOString().slice(0, 10) },
+const PLAIN_SNIPPETS: Omit<SlashCommand, 'hint'>[] = [
+  { id: 'table', label: '/table', insert: () => '| | | |\n|---|---|---|\n| | | |\n' },
+  { id: 'task', label: '/task', insert: () => '- [ ] \n- [ ] \n' },
+  { id: 'callout', label: '/callout', insert: () => '> [!note]\n> \n' },
+  { id: 'link', label: '/link', insert: () => '[[doc:]]' },
+  { id: 'device-link', label: '/device-link', insert: () => '[[device:]]' },
+  { id: 'date', label: '/date', insert: () => new Date().toISOString().slice(0, 10) },
 ]
 
 export function DocEditor({
@@ -73,6 +75,8 @@ export function DocEditor({
   docs = [],
   devices = [],
 }: Props) {
+  const locale = useLocale()
+  const t = docEditorMessages[locale]
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -103,7 +107,7 @@ export function DocEditor({
       ? GENERATED_BLOCKS.map((entry) => ({
           id: entry.id,
           label: entry.label,
-          hint: entry.hint,
+          hint: t.generatedHints[entry.id as keyof typeof t.generatedHints],
           insert: async () => {
             const { data } = await documentsApi.block(entry.block, deviceId)
             return `${data.markdown}\n`
@@ -122,11 +126,18 @@ export function DocEditor({
       return ''
     }
     const uploads: SlashCommand[] = [
-      { id: 'image', label: '/image', hint: 'Upload an image — or drop or paste one', insert: pick(IMAGE_TYPES) },
-      { id: 'pdf', label: '/pdf', hint: 'Upload a PDF, inserted as a link', insert: pick(LINKED_TYPES) },
+      { id: 'image', label: '/image', hint: t.snippetHints.image, insert: pick(IMAGE_TYPES) },
+      { id: 'pdf', label: '/pdf', hint: t.snippetHints.pdf, insert: pick(LINKED_TYPES) },
     ]
-    return [...generated, ...PLAIN_SNIPPETS, ...uploads]
-  }, [deviceId])
+    return [
+      ...generated,
+      ...PLAIN_SNIPPETS.map((snippet) => ({
+        ...snippet,
+        hint: t.snippetHints[snippet.id as keyof typeof t.snippetHints],
+      })),
+      ...uploads,
+    ]
+  }, [deviceId, t])
 
   const visible = useMemo(() => {
     const needle = slashQuery.toLowerCase()
@@ -158,11 +169,11 @@ export function DocEditor({
       return {
         id: doc.id,
         label: doc.title,
-        hint: device ? `Device · ${device}` : doc.slug,
+        hint: device ? t.deviceHint(device) : doc.slug,
         text: unique ? `[[${doc.title}]]` : `[[doc:${doc.id}]]`,
       }
     })
-  }, [docs, devices, currentDocId])
+  }, [docs, devices, currentDocId, t])
 
   const linkVisible = useMemo(() => {
     const needle = linkQuery.trim().toLowerCase()
@@ -211,7 +222,7 @@ export function DocEditor({
   /** Upload `files` and write their markdown at the caret. */
   const uploadFiles = useCallback(async (files: File[]) => {
     const accepted = files.filter(isSupportedMedia)
-    if (accepted.length < files.length) toast.error(`Only ${SUPPORTED_LABEL} can go in a document`)
+    if (accepted.length < files.length) toast.error(t.unsupportedMedia(SUPPORTED_LABEL))
     if (accepted.length === 0) return
     setInserting(true)
     const uploaded: string[] = []
@@ -228,7 +239,7 @@ export function DocEditor({
       if (uploaded.length > 0) insertLatest.current(uploaded.join('\n'), null)
       setInserting(false)
     }
-  }, [])
+  }, [t])
 
   const runCommand = useCallback(
     async (command: SlashCommand) => {
@@ -398,35 +409,35 @@ export function DocEditor({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-1 border-b border-border px-3 py-1.5">
-        <Button size="icon-xs" variant="ghost" title="Bold" onClick={() => wrapSelection('**')}>
+        <Button size="icon-xs" variant="ghost" title={t.bold} onClick={() => wrapSelection('**')}>
           <Bold />
         </Button>
-        <Button size="icon-xs" variant="ghost" title="Italic" onClick={() => wrapSelection('_')}>
+        <Button size="icon-xs" variant="ghost" title={t.italic} onClick={() => wrapSelection('_')}>
           <Italic />
         </Button>
-        <Button size="icon-xs" variant="ghost" title="Bullet list" onClick={() => insertAtCursor('\n- ', null)}>
+        <Button size="icon-xs" variant="ghost" title={t.bulletList} onClick={() => insertAtCursor('\n- ', null)}>
           <List />
         </Button>
-        <Button size="icon-xs" variant="ghost" title="Checklist" onClick={() => insertAtCursor('\n- [ ] ', null)}>
+        <Button size="icon-xs" variant="ghost" title={t.checklist} onClick={() => insertAtCursor('\n- [ ] ', null)}>
           <ListChecks />
         </Button>
-        <Button size="icon-xs" variant="ghost" title="Table" onClick={() => insertAtCursor('\n| | |\n|---|---|\n| | |\n', null)}>
+        <Button size="icon-xs" variant="ghost" title={t.table} onClick={() => insertAtCursor('\n| | |\n|---|---|\n| | |\n', null)}>
           <Table />
         </Button>
-        <Button size="icon-xs" variant="ghost" title="Link to a document" onClick={() => insertAtCursor('[[doc:]]', null)}>
+        <Button size="icon-xs" variant="ghost" title={t.linkToDocument} onClick={() => insertAtCursor('[[doc:]]', null)}>
           <Link2 />
         </Button>
         <span className="ml-2 text-[10px] text-muted-foreground/70">
-          <kbd className="rounded border border-border px-1">/</kbd> on a new line to insert,{' '}
-          <kbd className="rounded border border-border px-1">[[</kbd> to link
+          <kbd className="rounded border border-border px-1">/</kbd> {t.slashHint}{' '}
+          <kbd className="rounded border border-border px-1">[[</kbd> {t.bracketHint}
         </span>
         <div className="ml-auto flex items-center gap-2">
-          {dirty && <span className="text-[10px] text-muted-foreground">Unsaved</span>}
+          {dirty && <span className="text-[10px] text-muted-foreground">{t.unsaved}</span>}
           <Button size="sm" variant="ghost" onClick={onCancel} className="cursor-pointer gap-1">
-            <X size={13} /> Cancel
+            <X size={13} /> {t.cancel}
           </Button>
           <Button size="sm" onClick={onSave} disabled={!dirty || saving} className="cursor-pointer gap-1">
-            <Save size={13} /> {saving ? 'Saving…' : 'Save'}
+            <Save size={13} /> {saving ? t.saving : t.save}
           </Button>
         </div>
       </div>
@@ -436,7 +447,7 @@ export function DocEditor({
           <textarea
             ref={textarea}
             value={body}
-            aria-label="Document source"
+            aria-label={t.documentSource}
             spellCheck={false}
             onChange={(event) => {
               history.record('type')
@@ -467,7 +478,7 @@ export function DocEditor({
             ref={fileInput}
             type="file"
             multiple
-            aria-label="Upload a file"
+            aria-label={t.uploadFile}
             className="hidden"
             onChange={(event) => {
               const files = Array.from(event.target.files ?? [])
@@ -481,9 +492,9 @@ export function DocEditor({
               items={visible}
               query={slashQuery}
               onQuery={setSlashQuery}
-              placeholder="Insert…"
-              ariaLabel="Insert a block"
-              emptyText="Nothing matches."
+              placeholder={t.insertPlaceholder}
+              ariaLabel={t.insertAria}
+              emptyText={t.insertEmpty}
               at={slashAt}
               menuRef={menu}
               monoLabels
@@ -499,9 +510,9 @@ export function DocEditor({
               items={linkVisible}
               query={linkQuery}
               onQuery={setLinkQuery}
-              placeholder="Link to…"
-              ariaLabel="Link to a document"
-              emptyText="No document to link to yet."
+              placeholder={t.linkPlaceholder}
+              ariaLabel={t.linkAria}
+              emptyText={t.linkEmpty}
               at={linkAt}
               menuRef={linkMenu}
               onPick={runLink}
@@ -509,7 +520,7 @@ export function DocEditor({
             />
           )}
           {inserting && (
-            <span className="absolute bottom-2 right-3 text-[10px] text-muted-foreground">Inserting…</span>
+            <span className="absolute bottom-2 right-3 text-[10px] text-muted-foreground">{t.inserting}</span>
           )}
         </div>
         <div className={cn('min-h-0 overflow-y-auto p-4 text-sm', 'hidden lg:block')}>

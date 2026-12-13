@@ -8,6 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { TextPosition } from '@/types'
 import { hexToRgba, rgbaToHex8 } from '@/utils/colorUtils'
 import { isValidCidr } from '@/utils/subnet'
+import { useLocale } from '@/lib/locale'
+import { zoneTextMessages } from '@/i18n/zoneText'
 import styles from './GroupRectModal.module.css'
 
 export type BorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'none'
@@ -101,6 +103,11 @@ interface GroupRectModalProps {
   onSubmit: (data: GroupRectFormData) => void
   onDelete?: () => void
   initial?: Partial<GroupRectFormData>
+  /**
+   * Whether this instance creates a zone or edits one. `initial` only seeds the
+   * form and can also prefill an add form, so it does not imply edit.
+   */
+  mode?: 'add' | 'edit'
   title?: string
   /** Run the subnet import for a valid CIDR. Omit to hide the whole section. */
   onImportSubnet?: (cidr: string) => void
@@ -120,11 +127,16 @@ export function GroupRectModal({
   onSubmit,
   onDelete,
   initial,
-  title = 'Add Zone',
+  mode = 'add',
+  title,
   onImportSubnet,
   countSubnetMatches,
   importOnSubmit = false,
 }: GroupRectModalProps) {
+  const locale = useLocale()
+  const messages = zoneTextMessages[locale]
+  const isEditing = mode === 'edit'
+  const resolvedTitle = title ?? (isEditing ? messages.editZoneTitle : messages.addZoneTitle)
   const [form, setForm] = useState<GroupRectFormData>({ ...DEFAULT_FORM, ...initial })
   const [subnet, setSubnet] = useState('')
 
@@ -152,43 +164,43 @@ export function GroupRectModal({
   }
 
   const colorFields = [
-    { key: 'text_color' as const, label: 'Text' },
-    { key: 'border_color' as const, label: 'Border' },
-    { key: 'background_color' as const, label: 'Background' },
+    { key: 'text_color' as const, label: messages.colors.text },
+    { key: 'border_color' as const, label: messages.colors.border },
+    { key: 'background_color' as const, label: messages.colors.background },
   ]
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-popover border-border text-foreground max-w-[calc(100%-2rem)] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{resolvedTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
           {/* ── LEFT column: content & text ── */}
           <div className="flex flex-col gap-4 min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">Content</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">{messages.content}</div>
 
           {/* Label */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Label</Label>
+            <Label className="text-xs text-muted-foreground">{messages.label}</Label>
             <Input
               value={form.label}
               onChange={(e) => set('label', e.target.value)}
-              placeholder="Zone name…"
+              placeholder={messages.zoneNamePlaceholder}
               className={`bg-secondary border-border text-sm h-8 ${modalStyles['modal-radius']}`}
             />
           </div>
 
           {/* Description */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground" htmlFor="zone-description">Description</Label>
+            <Label className="text-xs text-muted-foreground" htmlFor="zone-description">{messages.description}</Label>
             <textarea
               id="zone-description"
               value={form.description}
               onChange={(e) => set('description', e.target.value)}
-              placeholder="What is in this zone, and what it is for…"
+              placeholder={messages.zoneDescriptionPlaceholder}
               rows={3}
               className={`bg-secondary border border-border text-sm resize-y px-2 py-1.5 text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-primary/50 ${modalStyles['modal-radius']}`}
             />
@@ -196,9 +208,9 @@ export function GroupRectModal({
 
           {/* Font */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Font</Label>
+            <Label className="text-xs text-muted-foreground">{messages.font}</Label>
             <Select value={form.font} onValueChange={(v: string | null) => set('font', v ?? 'inter')}>
-              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label="Font selector">
+              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={messages.fontSelector}>
                 <SelectValue>
                   {getFontLabel(form.font)}
                 </SelectValue>
@@ -215,7 +227,7 @@ export function GroupRectModal({
 
           {/* Text position 3×3 grid */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Text Position</Label>
+            <Label className="text-xs text-muted-foreground">{messages.textPosition}</Label>
             <div className="grid grid-cols-3 gap-1">
               {TEXT_POSITIONS.map(({ value, label }) => {
                 const isSelected = form.text_position === value
@@ -226,7 +238,7 @@ export function GroupRectModal({
                     title={value}
                     onClick={() => set('text_position', value)}
                     className={`h-8 rounded text-base transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                    aria-label={`Text position ${label}`}
+                    aria-label={messages.textPositionAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -242,9 +254,10 @@ export function GroupRectModal({
 
           {/* Label position */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Label Position</Label>
+            <Label className="text-xs text-muted-foreground">{messages.labelPosition}</Label>
             <div className="grid grid-cols-2 gap-1">
-              {LABEL_POSITIONS.map(({ value, label }) => {
+              {LABEL_POSITIONS.map(({ value }) => {
+                const label = messages.labelPositions[value]
                 const isSelected = form.label_position === value
                 return (
                   <button
@@ -252,7 +265,7 @@ export function GroupRectModal({
                     type="button"
                     onClick={() => set('label_position', value)}
                     className={`flex items-center justify-center h-8 rounded text-xs transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                    aria-label={`Label position ${label}`}
+                    aria-label={messages.labelPositionAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -268,7 +281,7 @@ export function GroupRectModal({
 
           {/* Text size */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Text Size</Label>
+            <Label className="text-xs text-muted-foreground">{messages.textSize}</Label>
             <div className="grid grid-cols-6 gap-1">
               {TEXT_SIZES.map(({ value, label }) => {
                 const isSelected = form.text_size === value
@@ -278,7 +291,7 @@ export function GroupRectModal({
                     type="button"
                     onClick={() => set('text_size', value)}
                     className={`flex items-center justify-center h-8 rounded transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                    aria-label={`Text size ${label}`}
+                    aria-label={messages.textSizeAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -296,11 +309,11 @@ export function GroupRectModal({
 
           {/* ── RIGHT column: style ── */}
           <div className="flex flex-col gap-4 min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">Style</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">{messages.style}</div>
 
           {/* Colors */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Colors</Label>
+            <Label className="text-xs text-muted-foreground">{messages.colorsLabel}</Label>
             <div className="grid grid-cols-3 gap-2">
               {colorFields.map(({ key, label }) => {
                 const { hex6, alpha } = hexToRgba(form[key])
@@ -325,7 +338,7 @@ export function GroupRectModal({
                       value={alpha}
                       onChange={(e) => set(key, rgbaToHex8(hex6, Number(e.target.value)))}
                       className={`w-full cursor-pointer mt-2 ${styles['slider-thumb']} ${styles['slider-accent']}`}
-                      title={`Opacity: ${alpha}%`}
+                      title={messages.opacity(alpha)}
                     />
                     <span className="text-[9px] text-muted-foreground/60">{label} {alpha}%</span>
                   </div>
@@ -336,9 +349,10 @@ export function GroupRectModal({
 
           {/* Border style */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Border Style</Label>
+            <Label className="text-xs text-muted-foreground">{messages.borderStyle}</Label>
             <div className="grid grid-cols-5 gap-1">
-              {BORDER_STYLES.map(({ value, label, preview }) => {
+              {BORDER_STYLES.map(({ value, preview }) => {
+                const label = messages.borderStyles[value]
                 const isSelected = form.border_style === value
                 return (
                   <button
@@ -347,7 +361,7 @@ export function GroupRectModal({
                     title={label}
                     onClick={() => set('border_style', value)}
                     className={`flex flex-col items-center justify-center h-10 rounded text-xs gap-0.5 transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                    aria-label={`Border style ${label}`}
+                    aria-label={messages.borderStyleAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -364,7 +378,7 @@ export function GroupRectModal({
 
           {/* Border width */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Border Width</Label>
+            <Label className="text-xs text-muted-foreground">{messages.borderWidth}</Label>
             <div className="grid grid-cols-5 gap-1">
               {BORDER_WIDTHS.map(({ value, label }) => {
                 const isSelected = form.border_width === value
@@ -374,7 +388,7 @@ export function GroupRectModal({
                     type="button"
                     onClick={() => set('border_width', value)}
                     className={`flex items-center justify-center h-8 rounded text-xs transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                    aria-label={`Border width ${label}`}
+                    aria-label={messages.borderWidthAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -390,9 +404,9 @@ export function GroupRectModal({
 
           {/* Z-order */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Z-Order (1 = furthest back)</Label>
+            <Label className="text-xs text-muted-foreground">{messages.zOrder}</Label>
             <Select value={String(form.z_order)} onValueChange={(v: string | null) => set('z_order', v !== null ? Number(v) : 1)}>
-              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']}`} aria-label="Z-order selector">
+              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']}`} aria-label={messages.zOrderSelector}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-secondary border-border">
@@ -414,14 +428,14 @@ export function GroupRectModal({
           {onImportSubnet && (
             <div className="flex flex-col gap-2 pt-3 border-t border-border">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
-                Import devices by subnet
+                {messages.importDevices}
               </div>
               <div className="flex gap-2">
                 <Input
                   value={subnet}
                   onChange={(e) => setSubnet(e.target.value)}
                   placeholder="192.168.1.0/24"
-                  aria-label="Subnet"
+                  aria-label={messages.subnet}
                   className={`bg-secondary border-border text-sm h-8 font-mono ${modalStyles['modal-radius']}`}
                   style={showCidrError ? { borderColor: '#f85149' } : undefined}
                   // Enter runs the import instead of submitting the whole form —
@@ -442,18 +456,18 @@ export function GroupRectModal({
                     className="cursor-pointer border-border bg-secondary shrink-0"
                     onClick={handleImport}
                   >
-                    Import
+                    {messages.import}
                   </Button>
                 )}
               </div>
               <p className="text-[11px] text-muted-foreground/70">
                 {showCidrError
-                  ? <span className="text-destructive">Not a valid IPv4 CIDR — try 192.168.1.0/24</span>
+                  ? <span className="text-destructive">{messages.invalidCidr}</span>
                   : matchCount === null
-                    ? 'Moves every unparented device in that range into this zone. Nothing is removed.'
+                    ? messages.importHint
                     : matchCount === 0
-                      ? 'No unparented device in that range.'
-                      : `${matchCount} device${matchCount > 1 ? 's' : ''} will move into this zone${importOnSubmit ? ' when you add it' : ''}.`}
+                      ? messages.noMatches
+                      : messages.importDeviceCount(matchCount, importOnSubmit)}
               </p>
             </div>
           )}
@@ -467,15 +481,15 @@ export function GroupRectModal({
                 className="text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                 onClick={() => { onDelete(); onClose() }}
               >
-                Delete
+                {messages.delete}
               </Button>
             )}
             <div className="flex gap-2 ml-auto">
               <Button type="button" variant="ghost" size="sm" className={`cursor-pointer ${modalStyles['modal-cancel-hover']}`} onClick={onClose}>
-                Cancel
+                {messages.cancel}
               </Button>
               <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">
-                {title === 'Add Zone' ? 'Add' : 'Save'}
+                {isEditing ? messages.save : messages.add}
               </Button>
             </div>
           </div>

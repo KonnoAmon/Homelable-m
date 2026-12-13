@@ -12,6 +12,8 @@ import { Eye, EyeOff, GripVertical, Pencil, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PROPERTY_ICONS, PROPERTY_ICON_NAMES, resolvePropertyIcon } from '@/utils/propertyIcons'
+import { useLocale } from '@/lib/locale'
+import { propertiesMessages } from '@/i18n/properties'
 import type { NodeProperty } from '@/types'
 
 export type PropForm = { key: string; value: string; icon: string | null; visible: boolean }
@@ -36,13 +38,18 @@ interface PropertyListProps {
 export function PropertyList({
   properties,
   onChange,
-  visibleLabel = 'Show on node',
-  keyPlaceholder = 'Label (e.g. CPU Model)',
-  valuePlaceholder = 'Value — optional (e.g. i7-12700K)',
+  visibleLabel,
+  keyPlaceholder,
+  valuePlaceholder,
   suggestions,
-  title = 'Properties',
-  emptyHint = 'No properties — click Add to define one.',
+  title,
+  emptyHint,
 }: PropertyListProps) {
+  const locale = useLocale()
+  const t = propertiesMessages[locale]
+  const resolvedVisibleLabel = visibleLabel ?? t.showOnNode
+  const resolvedKeyPlaceholder = keyPlaceholder ?? t.labelPlaceholder
+  const resolvedValuePlaceholder = valuePlaceholder ?? t.valuePlaceholder
   const [adding, setAdding] = useState(false)
   const [newProp, setNewProp] = useState<PropForm>(EMPTY_PROP)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
@@ -113,12 +120,12 @@ export function PropertyList({
   return (
     <div className="px-4 py-3 border-t border-border">
       <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-muted-foreground">{title}{properties.length > 0 ? ` (${properties.length})` : ''}</span>
+        <span className="text-xs text-muted-foreground">{(title ?? t.properties)}{properties.length > 0 ? ` (${properties.length})` : ''}</span>
         <button
           onClick={() => { setAdding((v) => !v); setEditingIndex(null) }}
           className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer"
         >
-          <Plus size={10} /> Add
+          <Plus size={10} /> {t.add}
         </button>
       </div>
       {suggestions && suggestions.length > 0 && !adding && (
@@ -127,7 +134,7 @@ export function PropertyList({
             <button
               key={key}
               onClick={() => startAddWith(key)}
-              title={`Add a ${key} property`}
+              title={t.addSuggestion(key)}
               className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-primary hover:text-primary transition-colors cursor-pointer"
             >
               + {key}
@@ -141,10 +148,10 @@ export function PropertyList({
           onChange={setNewProp}
           onConfirm={handleAdd}
           onCancel={() => { setAdding(false); setNewProp(EMPTY_PROP) }}
-          confirmLabel="Add"
-          visibleLabel={visibleLabel}
-          keyPlaceholder={keyPlaceholder}
-          valuePlaceholder={valuePlaceholder}
+          confirmLabel={t.add}
+          visibleLabel={resolvedVisibleLabel}
+          keyPlaceholder={resolvedKeyPlaceholder}
+          valuePlaceholder={resolvedValuePlaceholder}
         />
       )}
       {properties.length > 0 && (
@@ -157,16 +164,16 @@ export function PropertyList({
                 onChange={setEditProp}
                 onConfirm={handleSaveEdit}
                 onCancel={() => setEditingIndex(null)}
-                confirmLabel="Save"
-                visibleLabel={visibleLabel}
-                keyPlaceholder={keyPlaceholder}
-                valuePlaceholder={valuePlaceholder}
+                confirmLabel={t.save}
+                visibleLabel={resolvedVisibleLabel}
+                keyPlaceholder={resolvedKeyPlaceholder}
+                valuePlaceholder={resolvedValuePlaceholder}
               />
             ) : (
               <PropertyBadge
                 key={`${prop.key}-${i}`}
                 prop={prop}
-                visibleLabel={visibleLabel}
+                visibleLabel={resolvedVisibleLabel}
                 draggable={properties.length > 1}
                 isDragging={dragIndex === i}
                 isDragOver={dragOverIndex === i && dragIndex !== i}
@@ -187,13 +194,13 @@ export function PropertyList({
         </div>
       )}
       {properties.length === 0 && !adding && (
-        <p className="text-[10px] text-muted-foreground/50">{emptyHint}</p>
+        <p className="text-[10px] text-muted-foreground/50">{emptyHint ?? t.emptyHint}</p>
       )}
     </div>
   )
 }
 
-export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel, visibleLabel = 'Show on node', keyPlaceholder = 'Label (e.g. CPU Model)', valuePlaceholder = 'Value — optional (e.g. i7-12700K)' }: {
+export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel, visibleLabel, keyPlaceholder, valuePlaceholder }: {
   form: PropForm
   onChange: (f: PropForm) => void
   onConfirm: () => void
@@ -203,12 +210,14 @@ export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel
   keyPlaceholder?: string
   valuePlaceholder?: string
 }) {
+  const locale = useLocale()
+  const t = propertiesMessages[locale]
   return (
     <div className="flex flex-col gap-1.5 mb-1 p-2 rounded-md bg-background border border-border">
       <Input
         value={form.key}
         onChange={(e) => onChange({ ...form, key: e.target.value })}
-        placeholder={keyPlaceholder}
+        placeholder={keyPlaceholder ?? t.labelPlaceholder}
         className="bg-secondary border-border text-xs h-7"
         autoFocus
         onKeyDown={(e) => e.key === 'Enter' && onConfirm()}
@@ -216,7 +225,7 @@ export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel
       <Input
         value={form.value}
         onChange={(e) => onChange({ ...form, value: e.target.value })}
-        placeholder={valuePlaceholder}
+        placeholder={valuePlaceholder ?? t.valuePlaceholder}
         className="bg-secondary border-border text-xs h-7"
         onKeyDown={(e) => e.key === 'Enter' && onConfirm()}
       />
@@ -224,7 +233,7 @@ export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel
       <div className="flex flex-wrap gap-1 pt-0.5">
         <button
           onClick={() => onChange({ ...form, icon: null })}
-          title="No icon"
+          title={t.noIcon}
           className={`w-6 h-6 rounded flex items-center justify-center text-[10px] border transition-colors ${
             form.icon === null ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-muted-foreground'
           }`}
@@ -256,19 +265,19 @@ export function PropertyForm({ form, onChange, onConfirm, onCancel, confirmLabel
           onChange={(e) => onChange({ ...form, visible: e.target.checked })}
           className="accent-primary w-3 h-3"
         />
-        <span className="text-[10px] text-muted-foreground">{visibleLabel}</span>
+        <span className="text-[10px] text-muted-foreground">{visibleLabel ?? t.showOnNode}</span>
       </label>
       <div className="flex gap-1.5">
         <Button size="sm" className="flex-1 h-6 text-[10px] bg-primary text-primary-foreground hover:bg-primary/90" onClick={onConfirm}>
           {confirmLabel}
         </Button>
-        <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="ghost" className="h-6 text-[10px]" onClick={onCancel}>{t.cancel}</Button>
       </div>
     </div>
   )
 }
 
-export function PropertyBadge({ prop, visibleLabel = 'node', draggable, isDragging, isDragOver, onDragStart, onDragEnter, onDragEnd, onDrop, onToggleVisible, onEdit, onRemove }: {
+export function PropertyBadge({ prop, visibleLabel, draggable, isDragging, isDragOver, onDragStart, onDragEnter, onDragEnd, onDrop, onToggleVisible, onEdit, onRemove }: {
   prop: NodeProperty
   /** Used to word the eye tooltip — "Show on node" / "Show on canvas". */
   visibleLabel?: string
@@ -283,8 +292,13 @@ export function PropertyBadge({ prop, visibleLabel = 'node', draggable, isDraggi
   onEdit: () => void
   onRemove: () => void
 }) {
+  const locale = useLocale()
+  const t = propertiesMessages[locale]
   const Icon = resolvePropertyIcon(prop.icon)
-  const where = visibleLabel.replace(/^Show on /i, '')
+  const where = (visibleLabel ?? t.showOnNode)
+    .replace(/^Show on /i, '')
+    .replace(/^在/, '')
+    .replace(/(上|中)?显示$/, '')
   return (
     <div
       draggable={draggable}
@@ -302,7 +316,7 @@ export function PropertyBadge({ prop, visibleLabel = 'node', draggable, isDraggi
     >
       <div className="flex items-center gap-1.5 min-w-0">
         {draggable && (
-          <span className="shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary" title="Drag to reorder">
+          <span className="shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary" title={t.dragToReorder}>
             {createElement(GripVertical, { size: 11 })}
           </span>
         )}
@@ -315,15 +329,15 @@ export function PropertyBadge({ prop, visibleLabel = 'node', draggable, isDraggi
       <div className="flex items-center gap-1 shrink-0">
         <button
           onClick={onToggleVisible}
-          title={prop.visible ? `Hide on ${where}` : `Show on ${where}`}
+          title={prop.visible ? t.hideOn(where) : t.showOn(where)}
           className="text-muted-foreground hover:text-primary transition-colors"
         >
           {prop.visible ? <Eye size={10} /> : <EyeOff size={10} />}
         </button>
-        <button onClick={onEdit} className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary" title="Edit property">
+        <button onClick={onEdit} className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary" title={t.editProperty}>
           <Pencil size={10} />
         </button>
-        <button onClick={onRemove} className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive" title="Remove property">
+        <button onClick={onRemove} className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive" title={t.removeProperty}>
           <X size={10} />
         </button>
       </div>

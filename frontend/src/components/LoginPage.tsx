@@ -8,8 +8,12 @@ import { authApi } from '@/api/client'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
 import { API_BASE_URL, resolveServerPath } from '@/utils/basePath'
+import { getLocale, useLocale, useLocaleStore } from '@/lib/locale'
+import { entryMessages } from '@/i18n/entry'
 
 export function LoginPage() {
+  const locale = useLocale()
+  const t = entryMessages[locale]
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -25,7 +29,8 @@ export function LoginPage() {
       login(res.data.access_token)
     } catch (err: unknown) {
       const hasResponse = err && typeof err === 'object' && 'response' in err
-      setError(hasResponse ? 'Invalid username or password' : 'Could not reach the server — check your CORS_ORIGINS setting')
+      const messages = entryMessages[getLocale()]
+      setError(hasResponse ? messages.invalidCredentials : messages.serverUnreachable)
     } finally {
       setLoading(false)
     }
@@ -42,6 +47,16 @@ export function LoginPage() {
         }}
       />
 
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => useLocaleStore.getState().setLocale(locale === 'en' ? 'zh-CN' : 'en')}
+        aria-label={t.switchLanguageAria}
+        className="absolute right-4 top-4 z-10 h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+      >
+        {t.switchLanguage}
+      </Button>
+
       <div className="relative w-full max-w-sm px-4">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3 mb-8">
@@ -51,7 +66,7 @@ export function LoginPage() {
               <span className="text-foreground">Home</span>
               <span className="text-primary">lable</span>
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">HomeLab Visualizer</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{t.appTagline}</p>
           </div>
         </div>
 
@@ -62,7 +77,7 @@ export function LoginPage() {
               className="flex flex-col gap-4 bg-popover border border-border rounded-xl p-6"
             >
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="username" className="text-xs text-muted-foreground">Username</Label>
+                <Label htmlFor="username" className="text-xs text-muted-foreground">{t.username}</Label>
                 <Input
                   id="username"
                   autoComplete="username"
@@ -75,7 +90,7 @@ export function LoginPage() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="password" className="text-xs text-muted-foreground">Password</Label>
+                <Label htmlFor="password" className="text-xs text-muted-foreground">{t.password}</Label>
                 <Input
                   id="password"
                   type="password"
@@ -96,12 +111,12 @@ export function LoginPage() {
                 disabled={loading}
                 className="mt-1 bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
               >
-                {loading ? <Loader2 size={15} className="animate-spin" /> : 'Sign in'}
+                {loading ? <Loader2 size={15} className="animate-spin" /> : t.signIn}
               </Button>
             </form>
 
             <p className="text-center text-[10px] text-muted-foreground/40 mt-4">
-              Credentials configured in <span className="font-mono">.env</span>
+              {t.credentialsInEnv} <span className="font-mono">.env</span>{t.credentialsInEnvSuffix}
             </p>
           </>
         )}
@@ -109,7 +124,7 @@ export function LoginPage() {
         {authMode === 'oidc' && (
           <div className="flex flex-col gap-4 bg-popover border border-border rounded-xl p-6 text-center">
             <p className="text-sm text-muted-foreground">
-              Continue through the configured OpenID Connect provider.
+              {t.oidcContinue}
             </p>
             <a
               href={resolveServerPath(oidcLoginUrl ?? `${API_BASE_URL}/auth/oidc/login`)}
@@ -118,16 +133,16 @@ export function LoginPage() {
                 'bg-primary text-primary-foreground hover:bg-primary/90 font-medium',
               )}
             >
-              Sign in with OpenID Connect
+              {t.oidcSignIn}
             </a>
           </div>
         )}
 
         {authMode === null && (
           <div className="flex flex-col gap-4 bg-popover border border-border rounded-xl p-6 text-center">
-            <p className="text-sm text-destructive">Could not load authentication configuration.</p>
+            <p className="text-sm text-destructive">{t.authConfigFailed}</p>
             <Button type="button" variant="outline" onClick={() => window.location.reload()}>
-              Retry
+              {t.retry}
             </Button>
           </div>
         )}

@@ -12,8 +12,11 @@ import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { BaseNode } from './BaseNode'
 import { SideHandles } from './SideHandles'
+import { useLocale } from '@/lib/locale'
+import { nodeStatusLabel } from '@/i18n/nodeTypes'
 
 export function ProxmoxGroupNode(props: NodeProps<Node<NodeData>>) {
+  const locale = useLocale()
   const { id, data, selected } = props
   const updateNodeInternals = useUpdateNodeInternals()
   useEffect(() => { updateNodeInternals(id) }, [data.top_handles, data.bottom_handles, data.left_handles, data.right_handles, id, updateNodeInternals])
@@ -100,7 +103,7 @@ export function ProxmoxGroupNode(props: NodeProps<Node<NodeData>>) {
           <div
             className="ml-auto w-1.5 h-1.5 rounded-full shrink-0"
             style={{ backgroundColor: statusColor }}
-            title={data.status}
+            title={nodeStatusLabel(data.status, locale)}
           />
         </div>
 

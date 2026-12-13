@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { GroupRectModal, type GroupRectFormData } from '../GroupRectModal'
+import { useLocaleStore } from '@/lib/locale'
 
 describe('GroupRectModal', () => {
   it('renders nothing when closed', () => {
@@ -359,6 +360,7 @@ describe('GroupRectModal — subnet import', () => {
         onImportSubnet={onImportSubnet}
         countSubnetMatches={() => 3}
         title="Edit Zone"
+        mode="edit"
         {...props}
       />
     )
@@ -423,19 +425,19 @@ describe('GroupRectModal — subnet import', () => {
 
   describe('add mode (importOnSubmit)', () => {
     it('drops the Import button — there is no zone to import into yet', () => {
-      setup({ importOnSubmit: true, title: 'Add Zone' })
+      setup({ importOnSubmit: true, title: 'Add Zone', mode: 'add' })
       expect(screen.getByText('Import devices by subnet')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Import' })).toBeNull()
     })
 
     it('says the move happens on creation', () => {
-      setup({ importOnSubmit: true, title: 'Add Zone' })
+      setup({ importOnSubmit: true, title: 'Add Zone', mode: 'add' })
       fireEvent.change(screen.getByLabelText('Subnet'), { target: { value: '192.168.1.0/24' } })
       expect(screen.getByText('3 devices will move into this zone when you add it.')).toBeInTheDocument()
     })
 
     it('hands the CIDR over before submitting, so the caller can apply it to the new zone', () => {
-      const { onImportSubnet, onSubmit } = setup({ importOnSubmit: true, title: 'Add Zone' })
+      const { onImportSubnet, onSubmit } = setup({ importOnSubmit: true, title: 'Add Zone', mode: 'add' })
       fireEvent.change(screen.getByLabelText('Subnet'), { target: { value: '192.168.1.0/24' } })
       fireEvent.click(screen.getByText('Add'))
 
@@ -445,7 +447,7 @@ describe('GroupRectModal — subnet import', () => {
     })
 
     it('submits normally when the field is left empty', () => {
-      const { onImportSubnet, onSubmit } = setup({ importOnSubmit: true, title: 'Add Zone' })
+      const { onImportSubnet, onSubmit } = setup({ importOnSubmit: true, title: 'Add Zone', mode: 'add' })
       fireEvent.click(screen.getByText('Add'))
       expect(onImportSubnet).not.toHaveBeenCalled()
       expect(onSubmit).toHaveBeenCalledOnce()
@@ -479,5 +481,32 @@ describe('GroupRectModal — subnet import', () => {
       const submitted = onSubmit.mock.calls[0][0] as GroupRectFormData
       expect(submitted.description).toBe('Behind the door.')
     })
+  })
+})
+
+describe('GroupRectModal — explicit mode', () => {
+  afterEach(() => {
+    useLocaleStore.getState().setLocale('en')
+  })
+
+  it('distinguishes add from edit in Chinese by mode, not by initial', () => {
+    useLocaleStore.getState().setLocale('zh-CN')
+    const onClose = vi.fn()
+    const onSubmit = vi.fn()
+    const initial = { label: '车库' }
+
+    const { rerender } = render(
+      <GroupRectModal open onClose={onClose} onSubmit={onSubmit} initial={initial} mode="add" />
+    )
+    expect(screen.getByText('添加区域')).toBeDefined()
+    expect(screen.getByRole('button', { name: '添加' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+
+    rerender(
+      <GroupRectModal open onClose={onClose} onSubmit={onSubmit} onDelete={vi.fn()} initial={initial} mode="edit" />
+    )
+    expect(screen.getByText('编辑区域')).toBeDefined()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '删除' })).toBeDefined()
   })
 })

@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { unifiApi, type UnifiImportModes } from '@/api/client'
 import { toast } from 'sonner'
+import { getLocale, useLocale } from '@/lib/locale'
+import { integrationsMessages } from '@/i18n/integrations'
 
 const ACCENT = '#0559c9'
 
@@ -72,6 +74,8 @@ const SOURCES: {
 ]
 
 export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiImportModalProps) {
+  const locale = useLocale()
+  const t = integrationsMessages[locale].unifi
   const [form, setForm] = useState<ConnectionForm>(DEFAULT_FORM)
   const [modes, setModes] = useState<UnifiImportModes>(DEFAULT_MODES)
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
@@ -110,7 +114,7 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
   }
 
   const handleTestConnection = async () => {
-    if (!form.host.trim()) { toast.error('Enter a controller host'); return }
+    if (!form.host.trim()) { toast.error(t.hostRequired); return }
     setConnectionStatus('testing')
     try {
       const res = await unifiApi.testConnection(buildPayload())
@@ -119,26 +123,32 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
       setCounts(res.data.counts || {})
     } catch (e) {
       setConnectionStatus('fail')
-      setConnectionMsg(e instanceof Error ? e.message : 'Connection failed')
+      setConnectionMsg(e instanceof Error ? e.message : t.connectionFailed)
       setCounts({})
     }
   }
 
   const handleImport = async () => {
-    if (!form.host.trim()) { toast.error('Enter a controller host'); return }
-    if (!anyMode) { toast.error('Select at least one source'); return }
+    if (!form.host.trim()) { toast.error(t.hostRequired); return }
+    if (!anyMode) { toast.error(t.selectAtLeastOneToast); return }
     setImporting(true)
     try {
       const res = await unifiApi.importToPending(buildPayload())
       const { pending_created, pending_updated, infra_count, client_count } = res.data
       toast.success(
-        `Imported ${infra_count} device(s) and ${client_count} client(s) — ` +
-        `${pending_created} new, ${pending_updated} updated`,
+        integrationsMessages[getLocale()].unifi.importSuccess(
+          infra_count,
+          client_count,
+          pending_created,
+          pending_updated,
+        ),
       )
       onInventoryImported?.()
       handleClose()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'UniFi import failed')
+      toast.error(
+        e instanceof Error ? e.message : integrationsMessages[getLocale()].unifi.importFailed,
+      )
     } finally {
       setImporting(false)
     }
@@ -150,7 +160,7 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
         <DialogHeader>
           <DialogTitle className="text-foreground flex items-center gap-2">
             <Wifi size={16} style={{ color: ACCENT }} />
-            UniFi Import
+            {t.title}
           </DialogTitle>
         </DialogHeader>
 
@@ -158,16 +168,16 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
           <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
               <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">Controller Host</Label>
+                <Label className="text-xs text-muted-foreground">{t.controllerHostLabel}</Label>
                 <Input
                   value={form.host}
                   onChange={(e) => updateField('host', e.target.value)}
-                  placeholder="192.168.1.x or unifi.local"
+                  placeholder={t.hostPlaceholder}
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Port</Label>
+                <Label className="text-xs text-muted-foreground">{t.portLabel}</Label>
                 <Input
                   value={form.port}
                   onChange={(e) => updateField('port', e.target.value)}
@@ -176,11 +186,11 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                   className="font-mono text-sm bg-background border-border"
                 />
                 <p className="text-[11px] text-muted-foreground/60">
-                  443 for UniFi OS (UDM, UCG), 8443 for a self-hosted controller
+                  {t.portHint}
                 </p>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Site</Label>
+                <Label className="text-xs text-muted-foreground">{t.siteLabel}</Label>
                 <Input
                   value={form.site}
                   onChange={(e) => updateField('site', e.target.value)}
@@ -190,20 +200,20 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
               </div>
               <div className="col-span-2 space-y-1">
                 <Label htmlFor="unifi-api-key" className="text-xs text-muted-foreground">
-                  API key (optional)
+                  {t.apiKeyLabel}
                 </Label>
                 <Input
                   id="unifi-api-key"
                   value={form.api_key}
                   onChange={(e) => updateField('api_key', e.target.value)}
-                  placeholder="Control Plane → Integrations"
+                  placeholder={t.apiKeyPlaceholder}
                   type="password"
                   autoComplete="off"
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Username (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{t.usernameLabel}</Label>
                 <Input
                   value={form.username}
                   onChange={(e) => updateField('username', e.target.value)}
@@ -212,7 +222,7 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Password (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{t.passwordLabel}</Label>
                 <Input
                   value={form.password}
                   onChange={(e) => updateField('password', e.target.value)}
@@ -223,10 +233,7 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                 />
               </div>
               <p className="col-span-2 sm:col-span-4 text-[11px] text-muted-foreground/60">
-                Use an API key — the only option on a UniFi Fabric console — or a local admin
-                account of the controller; the key wins when both are filled. A UI.com cloud
-                account with MFA cannot log in over the API, and unifi.ui.com is not a
-                controller address.
+                {t.credentialsNote}
               </p>
               <div className="col-span-2 sm:col-span-4 flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
@@ -237,8 +244,8 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                     className="w-3 h-3 cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Verify TLS certificate
-                  <span className="text-muted-foreground/50">(off for a self-signed controller)</span>
+                  {t.verifyTls}
+                  <span className="text-muted-foreground/50">{t.verifyTlsHint}</span>
                 </label>
               </div>
             </div>
@@ -254,12 +261,12 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                 {connectionStatus === 'testing' && <Loader2 size={12} className="animate-spin" />}
                 {connectionStatus === 'ok' && <CheckCircle2 size={12} />}
                 {connectionStatus === 'fail' && <XCircle size={12} />}
-                <span>{connectionStatus === 'testing' ? 'Testing…' : connectionMsg}</span>
+                <span>{connectionStatus === 'testing' ? t.testing : connectionMsg}</span>
               </div>
             )}
 
             <div className="space-y-2 rounded-md border border-border bg-background/60 px-3 py-2.5">
-              <span className="block text-xs text-muted-foreground">Import from</span>
+              <span className="block text-xs text-muted-foreground">{t.importFrom}</span>
               <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
                 {SOURCES.map((s) => (
                   <label
@@ -270,25 +277,25 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                       type="checkbox"
                       checked={modes[s.key]}
                       onChange={() => toggleMode(s.key)}
-                      aria-label={s.label}
+                      aria-label={t.sources[s.key].label}
                       className="w-3 h-3 mt-0.5 cursor-pointer"
                       style={{ accentColor: ACCENT }}
                     />
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-x-2">
-                        {s.label}
+                        {t.sources[s.key].label}
                         <code className="font-mono text-[10px] text-muted-foreground/70">{s.endpoint}</code>
                         {counts[s.key] !== undefined && (
-                          <span style={{ color: ACCENT }}>{counts[s.key]} found</span>
+                          <span style={{ color: ACCENT }}>{t.sourceFound(counts[s.key])}</span>
                         )}
                       </span>
-                      <span className="block text-muted-foreground/60">{s.hint}</span>
+                      <span className="block text-muted-foreground/60">{t.sources[s.key].hint}</span>
                     </span>
                   </label>
                 ))}
               </div>
               {!anyMode && (
-                <span className="block text-xs text-warning">Select at least one source.</span>
+                <span className="block text-xs text-warning">{t.selectAtLeastOne}</span>
               )}
             </div>
 
@@ -303,7 +310,7 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                 {connectionStatus === 'testing'
                   ? <Loader2 size={13} className="animate-spin" />
                   : <CheckCircle2 size={13} />}
-                Test Connection
+                {t.testConnection}
               </Button>
               <Button
                 size="sm"
@@ -313,19 +320,17 @@ export function UnifiImportModal({ open, onClose, onInventoryImported }: UnifiIm
                 disabled={!anyMode || importing || connectionStatus === 'testing'}
               >
                 {importing ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                Import to Inventory
+                {t.importToInventory}
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground italic">
-              Leave the credentials blank to use the ones in the server .env. Everything lands
-              in the device inventory as pending, to approve onto a canvas like any other
-              discovery.
+              {t.footerNote}
             </p>
           </div>
         </div>
 
         <DialogFooter className="gap-2 shrink-0 pt-2 border-t border-border">
-          <Button variant="ghost" onClick={handleClose}>Cancel</Button>
+          <Button variant="ghost" onClick={handleClose}>{integrationsMessages[locale].cancel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

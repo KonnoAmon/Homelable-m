@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label'
 import { ICON_REGISTRY, isBrandIconKey, brandIconSlug, brandIconUrl, resolveCustomIcon } from '@/utils/nodeIcons'
 import { IconImage } from '@/components/ui/IconImage'
 import { IconPickerPanel } from './IconPickerPanel'
+import { useLocale } from '@/lib/locale'
+import { propertiesMessages } from '@/i18n/properties'
 import { EMPTY_SERVICE_FORM, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
 
 interface ServiceModalProps {
@@ -19,7 +21,11 @@ interface ServiceModalProps {
   confirmLabel?: string
 }
 
-export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Service', confirmLabel = 'Add' }: ServiceModalProps) {
+export function ServiceModal({ open, onClose, onSubmit, initial, title, confirmLabel }: ServiceModalProps) {
+  const locale = useLocale()
+  const t = propertiesMessages[locale]
+  const heading = title ?? t.addService
+  const submitLabel = confirmLabel ?? t.add
   const [form, setForm] = useState<ServiceFormData>(initial ?? EMPTY_SERVICE_FORM)
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
   const [nameError, setNameError] = useState(false)
@@ -91,7 +97,7 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
     return (
       <>
         {createElement(Circle, { size: 13, className: 'text-muted-foreground shrink-0' })}
-        <span className="text-muted-foreground truncate">{form.icon ?? 'None'}</span>
+        <span className="text-muted-foreground truncate">{form.icon ?? t.none}</span>
       </>
     )
   }
@@ -100,27 +106,27 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-popover border-border text-foreground max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{heading}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
           {/* Name */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Name *</Label>
+            <Label className="text-xs text-muted-foreground">{t.serviceNameLabel}</Label>
             <Input
               value={form.service_name}
               onChange={(e) => { set('service_name', e.target.value); if (nameError) setNameError(false) }}
-              placeholder="Service name"
+              placeholder={t.serviceNamePlaceholder}
               autoFocus
               className={`bg-secondary text-sm h-8 ${nameError ? 'border-destructive' : 'border-border'}`}
             />
-            {nameError && <span className="text-[10px] text-destructive">Name is required</span>}
+            {nameError && <span className="text-[10px] text-destructive">{t.serviceNameRequired}</span>}
           </div>
 
           {/* Port + protocol */}
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Port</Label>
+              <Label className="text-xs text-muted-foreground">{t.port}</Label>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -128,15 +134,15 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
                 value={form.port}
                 onChange={(e) => setPort(e.target.value)}
                 onBlur={clampPort}
-                placeholder="Port"
+                placeholder={t.port}
                 className="bg-secondary border-border font-mono text-sm h-8"
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Protocol</Label>
+              <Label className="text-xs text-muted-foreground">{t.protocol}</Label>
               <select
                 value={form.protocol}
-                aria-label="Protocol"
+                aria-label={t.protocolSelector}
                 onChange={(e) => set('protocol', e.target.value as 'tcp' | 'udp')}
                 className={`bg-secondary border border-border text-sm h-8 px-2 text-foreground ${modalStyles['modal-radius']}`}
               >
@@ -148,26 +154,25 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
 
           {/* Host override */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Host</Label>
+            <Label className="text-xs text-muted-foreground">{t.host}</Label>
             <Input
               value={form.host}
               onChange={(e) => set('host', e.target.value)}
-              placeholder="Node host (app.example.com)"
+              placeholder={t.hostPlaceholder}
               className="bg-secondary border-border font-mono text-sm h-8"
             />
             <span className="text-[10px] text-muted-foreground/60">
-              Overrides the node host for this service only. The port above is
-              dropped &mdash; add one here (host:port) if the URL needs it.
+              {t.hostHint}
             </span>
           </div>
 
           {/* Path */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Path</Label>
+            <Label className="text-xs text-muted-foreground">{t.path}</Label>
             <Input
               value={form.path}
               onChange={(e) => set('path', e.target.value)}
-              placeholder="Path (/admin)"
+              placeholder={t.pathPlaceholder}
               className="bg-secondary border-border font-mono text-sm h-8"
             />
           </div>
@@ -175,14 +180,14 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
           {/* Icon */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Icon</Label>
+              <Label className="text-xs text-muted-foreground">{t.icon}</Label>
               {form.icon && (
                 <button
                   type="button"
                   onClick={() => { set('icon', undefined); setIconPickerOpen(false) }}
                   className="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
                 >
-                  <RotateCcw size={10} /> Reset
+                  <RotateCcw size={10} /> {t.reset}
                 </button>
               )}
             </div>
@@ -190,7 +195,7 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
               type="button"
               onClick={() => setIconPickerOpen((o) => !o)}
               className={`flex items-center justify-between gap-2 h-8 px-3 bg-secondary border border-border text-sm transition-colors w-full cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`}
-              aria-label="Icon picker trigger"
+              aria-label={t.iconPickerTrigger}
             >
               <span className="flex items-center gap-2 min-w-0">{iconPreview()}</span>
               <ChevronDown size={12} className="text-muted-foreground shrink-0" style={{ transform: iconPickerOpen ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s' }} />
@@ -205,10 +210,10 @@ export function ServiceModal({ open, onClose, onSubmit, initial, title = 'Add Se
 
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" size="sm" className={`cursor-pointer ${modalStyles['modal-cancel-hover']}`} onClick={onClose}>
-              Cancel
+              {t.cancel}
             </Button>
             <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">
-              {confirmLabel}
+              {submitLabel}
             </Button>
           </div>
         </form>

@@ -4,7 +4,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 import { useCanvasStore, serviceStatusKey } from '@/stores/canvasStore'
-import { NODE_TYPE_LABELS, STATUS_COLORS, type ServiceInfo, type ServiceStatus, type NodeData, type NodeProperty } from '@/types'
+import { STATUS_COLORS, type ServiceInfo, type ServiceStatus, type NodeData, type NodeProperty } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { detailsMessages } from '@/i18n/details'
+import { nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
 import { getServiceUrl } from '@/utils/serviceUrl'
 import { splitIps } from '@/utils/maskIp'
 import { PropertyList } from '@/components/common/PropertyList'
@@ -28,6 +31,8 @@ interface DetailPanelProps {
 type SvcModalState = { nodeId: string; index: number | null; form?: ServiceFormData }
 
 export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: DetailPanelProps) {
+  const locale = useLocale()
+  const m = detailsMessages[locale]
   const { nodes, selectedNodeId, selectedNodeIds, setSelectedNode, deleteNode, updateNode, snapshotHistory, createGroup, ungroup, removeFromGroup, setNodeSize, setNodePosition } = useCanvasStore()
   const serviceStatuses = useCanvasStore((s) => s.serviceStatuses)
 
@@ -59,7 +64,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
   const node = nodes.find((n) => n.id === selectedNodeId)
   if (!node || node.data.type === 'groupRect') return null
   const parentLabel = node.parentId
-    ? (nodes.find((n) => n.id === node.parentId)?.data.label || 'parent')
+    ? (nodes.find((n) => n.id === node.parentId)?.data.label || m.parentNode)
     : undefined
 
   // Group detail panel
@@ -96,7 +101,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
   const host = ipAddresses[0] ?? data.hostname
 
   const handleDelete = () => {
-    if (confirm(`Delete "${data.label}"?`)) {
+    if (confirm(m.confirmDelete(data.label))) {
       snapshotHistory()
       deleteNode(node.id)
     }
@@ -177,24 +182,24 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
     <aside className="w-72 shrink-0 flex flex-col border-l border-border bg-popover overflow-y-auto">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <span className="font-semibold text-sm text-foreground truncate">{data.label}</span>
-        <button aria-label="Close panel" onClick={() => setSelectedNode(null)} className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
+        <button aria-label={m.closePanel} onClick={() => setSelectedNode(null)} className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer">
           <X size={16} />
         </button>
       </div>
 
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
-        <span className="text-sm capitalize" style={{ color: statusColor }}>{data.status}</span>
+        <span className="text-sm capitalize" style={{ color: statusColor }}>{nodeStatusLabel(data.status, locale)}</span>
         {data.response_time_ms !== undefined && (
           <span className="ml-auto font-mono text-xs text-muted-foreground">{data.response_time_ms}ms</span>
         )}
       </div>
 
       <div className="flex flex-col gap-3 px-4 py-3 text-sm">
-        <DetailRow label="Type" value={NODE_TYPE_LABELS[data.type]} />
+        <DetailRow label={m.type} value={nodeTypeLabel(data.type, locale)} />
         {data.hostname && (
           <div className="flex justify-between gap-2 items-baseline">
-            <span className="text-muted-foreground text-xs shrink-0">Hostname</span>
+            <span className="text-muted-foreground text-xs shrink-0">{m.hostname}</span>
             <a href={`http://${data.hostname}`} target="_blank" rel="noopener noreferrer" className="text-xs font-mono text-primary hover:underline truncate flex items-center gap-1" title={data.hostname}>
               {data.hostname}<ExternalLink size={10} className="shrink-0" />
             </a>
@@ -202,7 +207,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
         )}
         {ipAddresses.length > 0 && (
           <div className="flex justify-between gap-2 items-start">
-            <span className="text-muted-foreground text-xs shrink-0">{ipAddresses.length > 1 ? 'IP Addresses' : 'IP Address'}</span>
+            <span className="text-muted-foreground text-xs shrink-0">{ipAddresses.length > 1 ? m.ipAddresses : m.ipAddress}</span>
             <div className="flex flex-wrap justify-end items-center gap-x-2 gap-y-1 max-w-[65%]">
               {ipAddresses.map((ip, index) => (
                 <span key={`${ip}-${index}`} className="inline-flex items-center shrink-0 whitespace-nowrap">
@@ -221,13 +226,13 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
             </div>
           </div>
         )}
-        {data.mac && <DetailRow label="MAC" value={data.mac} mono />}
-        {data.os && <DetailRow label="OS" value={data.os} />}
-        {data.check_method && <DetailRow label="Check" value={data.check_method} mono />}
-        {data.last_seen && <DetailRow label="Last Seen" value={formatTimestamp(data.last_seen)} />}
-        {data.last_scan && <DetailRow label="Last Scan" value={formatTimestamp(data.last_scan)} />}
-        {data.created_at && <DetailRow label="Created" value={formatTimestamp(data.created_at)} />}
-        {data.updated_at && <DetailRow label="Last Modified" value={formatTimestamp(data.updated_at)} />}
+        {data.mac && <DetailRow label={m.mac} value={data.mac} mono />}
+        {data.os && <DetailRow label={m.os} value={data.os} />}
+        {data.check_method && <DetailRow label={m.check} value={data.check_method} mono />}
+        {data.last_seen && <DetailRow label={m.lastSeen} value={formatTimestamp(data.last_seen)} />}
+        {data.last_scan && <DetailRow label={m.lastScan} value={formatTimestamp(data.last_scan)} />}
+        {data.created_at && <DetailRow label={m.created} value={formatTimestamp(data.created_at)} />}
+        {data.updated_at && <DetailRow label={m.lastModified} value={formatTimestamp(data.updated_at)} />}
         {/* The row behind this node — where the same facts live for every other
             canvas showing it. */}
         {data.device_id && (onOpenInventory || onOpenDocumentation) && (
@@ -237,7 +242,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
                 onClick={() => onOpenInventory(data.device_id as string)}
                 className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer"
               >
-                <Boxes size={10} /> Open in inventory
+                <Boxes size={10} /> {m.openInInventory}
               </button>
             )}
             {onOpenDocumentation && (
@@ -245,7 +250,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
                 onClick={() => onOpenDocumentation(data.device_id as string, data.label)}
                 className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer"
               >
-                <BookOpen size={10} /> Open in documentation
+                <BookOpen size={10} /> {m.openInDocumentation}
               </button>
             )}
           </div>
@@ -258,10 +263,10 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
           so it reads right even before a resize. */}
       <div className="px-4 py-3 border-t border-border">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-xs text-muted-foreground">Layout</span>
+          <span className="text-xs text-muted-foreground">{m.layout}</span>
           {parentLabel && (
-            <span className="truncate text-[10px] text-muted-foreground/70" title={`Position relative to ${parentLabel}`}>
-              relative to {parentLabel}
+            <span className="truncate text-[10px] text-muted-foreground/70" title={m.positionRelativeTo(parentLabel)}>
+              {m.relativeTo(parentLabel)}
             </span>
           )}
         </div>
@@ -269,16 +274,16 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
           <NumberPairFields
             key={`pos-${node.id}`}
             axes={[
-              { short: 'X', ariaLabel: 'Position X', value: node.position.x },
-              { short: 'Y', ariaLabel: 'Position Y', value: node.position.y },
+              { short: 'X', ariaLabel: m.positionX, value: node.position.x },
+              { short: 'Y', ariaLabel: m.positionY, value: node.position.y },
             ]}
             onCommit={(axis, v) => { snapshotHistory(); setNodePosition(node.id, axis === 0 ? { x: v } : { y: v }) }}
           />
           <NumberPairFields
             key={`size-${node.id}`}
             axes={[
-              { short: 'W', ariaLabel: 'Width', value: node.width ?? node.measured?.width, min: 140 },
-              { short: 'H', ariaLabel: 'Height', value: node.height ?? node.measured?.height, min: 50 },
+              { short: 'W', ariaLabel: m.width, value: node.width ?? node.measured?.width, min: 140 },
+              { short: 'H', ariaLabel: m.height, value: node.height ?? node.measured?.height, min: 50 },
             ]}
             onCommit={(axis, v) => { snapshotHistory(); setNodeSize(node.id, axis === 0 ? { width: v } : { height: v }) }}
           />
@@ -286,13 +291,20 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
       </div>
 
       {/* Properties section */}
-      <PropertyList properties={properties} onChange={handleChangeProps} />
+      <PropertyList
+        properties={properties}
+        onChange={handleChangeProps}
+        title={m.properties}
+        emptyHint={m.noProperties}
+        keyPlaceholder={m.propertyKeyPlaceholder}
+        valuePlaceholder={m.propertyValuePlaceholder}
+      />
 
       <div className="px-4 py-3 border-t border-border">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-xs text-muted-foreground">Services{services.length > 0 ? ` (${services.length})` : ''}</span>
+          <span className="text-xs text-muted-foreground">{m.services}{services.length > 0 ? ` (${services.length})` : ''}</span>
           <button onClick={() => setSvcModal({ nodeId: node.id, index: null })} className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer">
-            <Plus size={10} /> Add
+            <Plus size={10} /> {m.add}
           </button>
         </div>
         {services.length > 0 && (
@@ -321,7 +333,7 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
             ))}
           </div>
         )}
-        {services.length === 0 && <p className="text-[10px] text-muted-foreground/50">No services — click Add to register one.</p>}
+        {services.length === 0 && <p className="text-[10px] text-muted-foreground/50">{m.noServices}</p>}
       </div>
 
       {openSvcModal && (
@@ -331,23 +343,23 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
           onClose={() => setSvcModal(null)}
           onSubmit={handleSubmitService}
           initial={openSvcModal.form}
-          title={openSvcModal.index === null ? 'Add Service' : 'Edit Service'}
-          confirmLabel={openSvcModal.index === null ? 'Add' : 'Save'}
+          title={openSvcModal.index === null ? m.addServiceTitle : m.editServiceTitle}
+          confirmLabel={openSvcModal.index === null ? m.add : m.save}
         />
       )}
 
       {data.notes && (
         <div className="px-4 py-3 border-t border-border">
-          <div className="text-xs text-muted-foreground mb-1">Notes</div>
+          <div className="text-xs text-muted-foreground mb-1">{m.notes}</div>
           <p className="text-xs text-foreground/80 whitespace-pre-wrap">{data.notes}</p>
         </div>
       )}
 
       <div className="mt-auto flex gap-2 px-4 py-3 border-t border-border">
         <Button size="sm" variant="secondary" className="flex-1 gap-1.5 cursor-pointer" onClick={() => onEdit(node.id)}>
-          <Edit size={14} /> Edit
+          <Edit size={14} /> {m.edit}
         </Button>
-        <Button size="sm" variant="destructive" className="gap-1.5 cursor-pointer" aria-label="Delete node" onClick={handleDelete}>
+        <Button size="sm" variant="destructive" className="gap-1.5 cursor-pointer" aria-label={m.deleteNode} onClick={handleDelete}>
           <Trash2 size={14} />
         </Button>
       </div>
@@ -451,10 +463,12 @@ interface MultiSelectPanelProps {
 }
 
 function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGroup, setCreatingGroup, onCreateGroup, onClose }: MultiSelectPanelProps) {
+  const locale = useLocale()
+  const m = detailsMessages[locale]
   const selectedNodes = nodeIds.map((id) => nodes.find((n) => n.id === id)).filter(Boolean) as Node<NodeData>[]
 
   const handleCreate = () => {
-    const name = groupName.trim() || 'Group'
+    const name = groupName.trim() || m.defaultGroupName
     onCreateGroup(name)
   }
 
@@ -463,9 +477,9 @@ function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGro
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <div className="flex items-center gap-2">
           <Layers size={14} className="text-primary" />
-          <span className="font-semibold text-sm text-foreground">{nodeIds.length} nodes selected</span>
+          <span className="font-semibold text-sm text-foreground">{m.nodesSelected(nodeIds.length)}</span>
         </div>
-        <button aria-label="Close panel" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+        <button aria-label={m.closePanel} onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
           <X size={16} />
         </button>
       </div>
@@ -475,7 +489,7 @@ function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGro
           <div key={n.id} className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-secondary text-xs">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[n.data.status] }} />
             <span className="truncate text-foreground font-medium">{n.data.label}</span>
-            <span className="ml-auto text-muted-foreground shrink-0">{NODE_TYPE_LABELS[n.data.type] ?? n.data.type}</span>
+            <span className="ml-auto text-muted-foreground shrink-0">{nodeTypeLabel(n.data.type, locale)}</span>
           </div>
         ))}
       </div>
@@ -485,7 +499,7 @@ function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGro
           <>
             <Input
               autoFocus
-              placeholder="Group name…"
+              placeholder={m.groupNamePlaceholder}
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); if (e.key === 'Escape') setCreatingGroup(false) }}
@@ -493,10 +507,10 @@ function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGro
             />
             <div className="flex gap-2">
               <Button size="sm" className="flex-1 h-7 text-[10px] bg-primary text-primary-foreground hover:bg-primary/90" onClick={handleCreate}>
-                Create Group
+                {m.createGroup}
               </Button>
               <Button size="sm" variant="ghost" className="h-7 text-[10px]" onClick={() => setCreatingGroup(false)}>
-                Cancel
+                {m.cancel}
               </Button>
             </div>
           </>
@@ -508,7 +522,7 @@ function MultiSelectPanel({ nodeIds, nodes, groupName, setGroupName, creatingGro
             variant="ghost"
             onClick={() => setCreatingGroup(true)}
           >
-            <Layers size={13} /> Create Group
+            <Layers size={13} /> {m.createGroup}
           </Button>
         )}
       </div>
@@ -531,6 +545,8 @@ interface GroupDetailPanelProps {
 }
 
 function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescription, onSnapshotBeforeEdit, onToggleBorder, onClose, onSelectChild }: GroupDetailPanelProps) {
+  const locale = useLocale()
+  const m = detailsMessages[locale]
   const children = nodes.filter((n) => n.parentId === node.id)
   const onlineCount = children.filter((n) => n.data.status === 'online').length
   const offlineCount = children.filter((n) => n.data.status === 'offline').length
@@ -552,7 +568,7 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
   }
 
   const handleUngroup = () => {
-    if (confirm(`Ungroup "${node.data.label}"? Nodes will be released to the canvas.`)) {
+    if (confirm(m.confirmUngroup(node.data.label))) {
       onUngroup()
     }
   }
@@ -564,29 +580,29 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
           <Layers size={14} className="text-primary shrink-0" />
           <span className="font-semibold text-sm text-foreground truncate">{node.data.label}</span>
         </div>
-        <button aria-label="Close panel" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors shrink-0">
+        <button aria-label={m.closePanel} onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors shrink-0">
           <X size={16} />
         </button>
       </div>
 
       {/* Status summary */}
       <div className="flex items-center gap-4 px-4 py-3 border-b border-border text-xs">
-        <span className="text-muted-foreground">{children.length} node{children.length !== 1 ? 's' : ''}</span>
-        {onlineCount > 0 && <span style={{ color: STATUS_COLORS.online }}>● {onlineCount} online</span>}
-        {offlineCount > 0 && <span style={{ color: STATUS_COLORS.offline }}>● {offlineCount} offline</span>}
+        <span className="text-muted-foreground">{m.nodeCount(children.length)}</span>
+        {onlineCount > 0 && <span style={{ color: STATUS_COLORS.online }}>{m.onlineCount(onlineCount)}</span>}
+        {offlineCount > 0 && <span style={{ color: STATUS_COLORS.offline }}>{m.offlineCount(offlineCount)}</span>}
       </div>
 
       {/* Description */}
       <div className="px-4 py-3 border-b border-border">
         <label htmlFor="group-description" className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50">
-          Description
+          {m.description}
         </label>
         <textarea
           id="group-description"
           value={node.data.description ?? node.data.notes ?? ''}
           onFocus={() => { snappedRef.current = false }}
           onChange={(e) => handleDescriptionChange(e.target.value)}
-          placeholder="Add a description for this group…"
+          placeholder={m.descriptionPlaceholder}
           rows={3}
           className="mt-1.5 w-full resize-y rounded-md bg-secondary border border-border px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-primary/50"
         />
@@ -594,8 +610,8 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
 
       {/* Children list */}
       <div className="flex-1 px-4 py-3 space-y-1.5 overflow-y-auto">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50">Members</span>
-        {children.length === 0 && <p className="text-xs text-muted-foreground/50">No nodes in this group.</p>}
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50">{m.members}</span>
+        {children.length === 0 && <p className="text-xs text-muted-foreground/50">{m.noGroupNodes}</p>}
         {children.map((child) => (
           <div
             key={child.id}
@@ -607,12 +623,12 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
             >
               <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: STATUS_COLORS[child.data.status] }} />
               <span className="truncate text-foreground font-medium">{child.data.label}</span>
-              <span className="ml-auto text-muted-foreground shrink-0">{NODE_TYPE_LABELS[child.data.type] ?? child.data.type}</span>
+              <span className="ml-auto text-muted-foreground shrink-0">{nodeTypeLabel(child.data.type, locale)}</span>
             </button>
             <button
               onClick={() => onRemoveChild(child.id)}
-              aria-label={`Remove ${child.data.label} from group`}
-              title="Remove from group"
+              aria-label={m.removeFromGroupNamed(child.data.label)}
+              title={m.removeFromGroup}
               className="shrink-0 opacity-0 group-hover/member:opacity-100 transition-opacity text-muted-foreground hover:text-destructive cursor-pointer"
             >
               <X size={12} />
@@ -628,7 +644,7 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
           className="w-full flex items-center gap-2 px-3 py-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
         >
           {showBorder ? <Eye size={13} /> : <EyeOff size={13} />}
-          {showBorder ? 'Hide border & title' : 'Show border & title'}
+          {showBorder ? m.hideBorderTitle : m.showBorderTitle}
         </button>
         <Button
           size="sm"
@@ -636,7 +652,7 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
           className="w-full gap-2"
           onClick={handleUngroup}
         >
-          <Ungroup size={13} /> Ungroup
+          <Ungroup size={13} /> {m.ungroup}
         </Button>
       </div>
     </aside>
@@ -675,6 +691,8 @@ function ServiceBadge({ svc, host, status, draggable, isDragging, isDragOver, on
   onEdit: () => void
   onRemove: () => void
 }) {
+  const locale = useLocale()
+  const m = detailsMessages[locale]
   const url = getServiceUrl(svc, host)
   // Manually-added services carry no category, so they fell back to grey even
   // when they're reachable HTTP/HTTPS. Treat any resolvable web URL as `web`.
@@ -702,7 +720,7 @@ function ServiceBadge({ svc, host, status, draggable, isDragging, isDragOver, on
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         {draggable && (
-          <span className="shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary" title="Drag to reorder">
+          <span className="shrink-0 cursor-grab active:cursor-grabbing text-muted-foreground hover:text-primary" title={m.dragToReorder}>
             {createElement(GripVertical, { size: 11 })}
           </span>
         )}
@@ -765,7 +783,7 @@ function ServiceBadge({ svc, host, status, draggable, isDragging, isDragOver, on
         <button
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggleVisible() }}
           className="text-muted-foreground hover:text-primary ml-0.5 cursor-pointer transition-colors"
-          title={shown ? 'Hide on node' : 'Show on node'}
+          title={shown ? m.hideOnNode : m.showOnNode}
         >
           {shown ? <Eye size={10} /> : <EyeOff size={10} />}
         </button>
@@ -773,7 +791,7 @@ function ServiceBadge({ svc, host, status, draggable, isDragging, isDragOver, on
         <button
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit() }}
           className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-primary ml-0.5 cursor-pointer"
-          title="Edit service"
+          title={m.editService}
         >
           <Pencil size={10} />
         </button>
@@ -781,7 +799,7 @@ function ServiceBadge({ svc, host, status, draggable, isDragging, isDragOver, on
         <button
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); onRemove() }}
           className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive ml-0.5 cursor-pointer"
-          title="Remove service"
+          title={m.removeService}
         >
           <X size={10} />
         </button>

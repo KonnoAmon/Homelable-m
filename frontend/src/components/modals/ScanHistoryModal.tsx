@@ -4,6 +4,8 @@ import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { scanApi } from '@/api/client'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale, getLocale } from '@/lib/locale'
+import { historyLabelsMessages } from '@/i18n/historyLabels'
 import { toast } from 'sonner'
 
 export interface ScanRun {
@@ -78,24 +80,15 @@ function parseUtc(ts: string): number {
   return new Date(ts.endsWith('Z') ? ts : ts + 'Z').getTime()
 }
 
-function formatDuration(ms: number): string {
-  if (ms < 0) ms = 0
-  const s = Math.floor(ms / 1000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  const rem = s % 60
-  if (m < 60) return rem ? `${m}m ${rem}s` : `${m}m`
-  const h = Math.floor(m / 60)
-  return `${h}h ${m % 60}m`
-}
-
-function runDuration(r: ScanRun, now: number): string {
+function runDurationMs(r: ScanRun, now: number): number {
   const start = parseUtc(r.started_at)
   const end = r.finished_at ? parseUtc(r.finished_at) : now
-  return formatDuration(end - start)
+  return end - start
 }
 
 export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalProps) {
+  const locale = useLocale()
+  const t = historyLabelsMessages[locale]
   const [runs, setRuns] = useState<ScanRun[]>([])
   const [loading, setLoading] = useState(false)
   const [stopping, setStopping] = useState<string | null>(null)
@@ -111,12 +104,13 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
     try {
       const res = await scanApi.runs()
       const next: ScanRun[] = res.data
+      const messages = historyLabelsMessages[getLocale()]
 
       // Surface transitions and refresh dependent UI
       for (const run of next) {
         const prev = prevRunsRef.current.find((r) => r.id === run.id)
         if (prev?.status === 'running' && run.status === 'error') {
-          toast.error(`Scan failed: ${run.error ?? 'unknown error'}`)
+          toast.error(messages.scanFailed(run.error ?? messages.unknownError))
         }
         if (prev?.status === 'running' && run.status === 'done') {
           if (run.kind === 'zigbee' || run.kind === 'zwave' || run.kind === 'proxmox' || run.kind === 'unifi' || run.kind === 'unraid') {
@@ -125,9 +119,9 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
             // A done run can still carry a non-fatal advisory (e.g. Proxmox
             // imported hosts but the token couldn't see any VMs/LXC).
             if (run.error) {
-              toast.warning(`${label} import: ${run.error}`)
+              toast.warning(messages.importWarning(label, run.error))
             } else {
-              toast.success(`${label} import done — ${run.devices_found} device${run.devices_found !== 1 ? 's' : ''}`)
+              toast.success(messages.importDone(label, run.devices_found))
             }
           }
           useCanvasStore.getState().notifyScanDeviceFound()
@@ -136,7 +130,7 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
       prevRunsRef.current = next
       setRuns(next)
     } catch {
-      toast.error('Failed to load scan history')
+      toast.error(historyLabelsMessages[getLocale()].loadFailed)
     } finally {
       setLoading(false)
     }
@@ -169,12 +163,13 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
 
   const handleStop = async (runId: string) => {
     if (demoRuns) return // tour mode — no backend
+    const messages = historyLabelsMessages[getLocale()]
     setStopping(runId)
     try {
       await scanApi.stop(runId)
-      toast.success('Scan stop requested')
+      toast.success(messages.stopRequested)
     } catch {
-      toast.error('Failed to stop scan')
+      toast.error(messages.stopFailed)
     } finally {
       setStopping(null)
     }
@@ -197,20 +192,20 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
           <div className="flex items-center justify-between gap-3">
             <DialogTitle className="text-base font-semibold flex items-center gap-2">
               <Clock size={16} className="text-primary" />
-              Scan History
+              {t.scanHistory}
               <span className="text-muted-foreground font-normal text-xs">
-                ({filtered.length}{filtered.length !== runs.length && ` of ${runs.length}`})
+                {t.count(filtered.length, runs.length)}
               </span>
             </DialogTitle>
             <div className="flex items-center gap-1">
-              <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title="Refresh">
+              <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title={t.refresh}>
                 <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} />
               </button>
               <DialogClose
                 render={
                   <button
                     className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors"
-                    aria-label="Close"
+                    aria-label={t.close}
                   />
                 }
               >
@@ -223,18 +218,18 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
         {/* Filters */}
         <div className="px-4 py-2 border-b border-border bg-popover shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Type</span>
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">{t.type}</span>
             {KIND_FILTERS.map((f) => (
               <FilterChip key={f.key} active={kindFilter === f.key} onClick={() => setKindFilter(f.key)}>
-                {f.label}
+                {f.key === 'all' ? t.all : f.label}
               </FilterChip>
             ))}
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Status</span>
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">{t.status}</span>
             {STATUS_FILTERS.map((f) => (
               <FilterChip key={f.key} active={statusFilter === f.key} onClick={() => setStatusFilter(f.key)}>
-                {f.label}
+                {t.statusFilter[f.key]}
               </FilterChip>
             ))}
           </div>
@@ -250,7 +245,7 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
           {!loading && filtered.length === 0 && (
             <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
               <Inbox size={28} className="opacity-50" />
-              <p className="text-sm">{runs.length === 0 ? 'No scans yet' : 'No scans match the filters'}</p>
+              <p className="text-sm">{runs.length === 0 ? t.noScansYet : t.noScansMatch}</p>
             </div>
           )}
           {filtered.map((r) => {
@@ -261,7 +256,7 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
               <div key={r.id} className="rounded-lg border border-border bg-popover p-3">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: statusColor(r.status) }} />
-                  <span className="font-mono text-sm text-foreground capitalize">{r.status}</span>
+                  <span className="font-mono text-sm text-foreground capitalize">{t.statusLabel(r.status)}</span>
                   {r.status === 'running' && <Loader2 size={12} className="animate-spin text-warning" />}
                   <span
                     className="inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded uppercase tracking-wider"
@@ -276,13 +271,13 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
                     </span>
                   )}
                   <span className="ml-auto text-xs text-muted-foreground font-mono">
-                    {r.devices_found} found
+                    {t.found(r.devices_found)}
                   </span>
                   {r.status === 'running' && (
                     <Tooltip>
                       <TooltipTrigger>
                         <button
-                          aria-label="Stop scan"
+                          aria-label={t.stopScan}
                           onClick={() => handleStop(r.id)}
                           disabled={stopping === r.id}
                           className="p-1 text-destructive hover:bg-destructive/10 rounded transition-colors disabled:opacity-50"
@@ -292,25 +287,25 @@ export function ScanHistoryModal({ open, onClose, demoRuns }: ScanHistoryModalPr
                             : <StopCircle size={13} />}
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent side="left">Stop scan</TooltipContent>
+                      <TooltipContent side="left">{t.stopScan}</TooltipContent>
                     </Tooltip>
                   )}
                 </div>
 
                 {/* Meta grid */}
                 <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-                  <Meta label="Started" value={new Date(parseUtc(r.started_at)).toLocaleString()} />
+                  <Meta label={t.started} value={new Date(parseUtc(r.started_at)).toLocaleString()} />
                   <Meta
-                    label="Finished"
+                    label={t.finished}
                     value={r.finished_at ? new Date(parseUtc(r.finished_at)).toLocaleString() : '—'}
                   />
-                  <Meta label="Duration" value={runDuration(r, now)} mono />
-                  <Meta label="Devices" value={`${r.devices_found}`} mono />
+                  <Meta label={t.durationLabel} value={t.duration(runDurationMs(r, now))} mono />
+                  <Meta label={t.devices} value={`${r.devices_found}`} mono />
                 </div>
 
                 {r.ranges.length > 0 && (
                   <div className="mt-2 text-[11px]">
-                    <span className="text-muted-foreground">Ranges: </span>
+                    <span className="text-muted-foreground">{t.ranges}</span>
                     <span className="text-muted-foreground font-mono break-all">{r.ranges.join(', ')}</span>
                   </div>
                 )}

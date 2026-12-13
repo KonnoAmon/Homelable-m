@@ -16,9 +16,13 @@ import { applyOpacity } from '@/utils/colorUtils'
 import type {
   NodeType, EdgeType, NodeTypeStyle, EdgeTypeStyle, CustomStyleDef, EdgePathStyle, EdgeLineStyle,
 } from '@/types'
-import { NODE_TYPE_LABELS, EDGE_TYPE_LABELS } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { nodeTypeLabel, nodeGroupLabel } from '@/i18n/nodeTypes'
 import {
-  EDGE_LINE_STYLES, EDGE_LINE_STYLE_LABELS, EDGE_TYPE_BASE_WIDTH, EDGE_TYPE_DEFAULT_LINE,
+  stylesMessages, edgeTypeLabel, lineStyleLabel, pathStyleLabel, animModeLabel,
+} from '@/i18n/styles'
+import {
+  EDGE_LINE_STYLES, EDGE_TYPE_BASE_WIDTH, EDGE_TYPE_DEFAULT_LINE,
   clampWidthMult, dashArrayFor,
 } from '@/utils/edgeLineStyle'
 import { MIN_ANIM_SPEED, MAX_ANIM_SPEED, clampAnimSpeed, resolveAnimColor } from '@/utils/edgeAnimation'
@@ -161,30 +165,33 @@ interface NodeEditorProps {
 }
 
 function NodeEditor({ nodeType, style, onChange, onApplyToExisting }: NodeEditorProps) {
+  const locale = useLocale()
+  const t = stylesMessages[locale]
+  const typeLabel = nodeTypeLabel(nodeType, locale)
   const set = useCallback(<K extends keyof NodeTypeStyle>(k: K, v: NodeTypeStyle[K]) => {
     onChange({ ...style, [k]: v })
   }, [style, onChange])
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="text-sm font-semibold text-foreground">{NODE_TYPE_LABELS[nodeType]}</div>
+      <div className="text-sm font-semibold text-foreground">{typeLabel}</div>
       <div className="flex flex-col gap-3">
         <ColorRow
-          label="Border"
+          label={t.border}
           color={style.borderColor}
           opacity={style.borderOpacity}
           onColorChange={(v) => set('borderColor', v)}
           onOpacityChange={(v) => set('borderOpacity', v)}
         />
         <ColorRow
-          label="Background"
+          label={t.background}
           color={style.bgColor}
           opacity={style.bgOpacity}
           onColorChange={(v) => set('bgColor', v)}
           onOpacityChange={(v) => set('bgOpacity', v)}
         />
         <ColorRow
-          label="Icon"
+          label={t.icon}
           color={style.iconColor}
           opacity={style.iconOpacity}
           onColorChange={(v) => set('iconColor', v)}
@@ -193,28 +200,30 @@ function NodeEditor({ nodeType, style, onChange, onApplyToExisting }: NodeEditor
       </div>
 
       <div className="border-t border-border pt-3">
-        <div className="text-xs text-muted-foreground mb-1">Default size</div>
-        <div className="text-xs text-muted-foreground/60 mb-2">0 = auto (min 140 × 50 px, grows with content)</div>
+        <div className="text-xs text-muted-foreground mb-1">{t.defaultSize}</div>
+        <div className="text-xs text-muted-foreground/60 mb-2">{t.defaultSizeHint}</div>
         <div className="flex gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">W</span>
+            <span className="text-xs text-muted-foreground">{t.widthShort}</span>
             <input
               type="number"
               min={0}
               step={10}
               value={style.width}
               onChange={(e) => set('width', parseInt(e.target.value, 10) || 0)}
+              aria-label={t.widthAria}
               className="w-20 h-7 text-xs bg-background border border-border rounded px-2 text-foreground"
             />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">H</span>
+            <span className="text-xs text-muted-foreground">{t.heightShort}</span>
             <input
               type="number"
               min={0}
               step={10}
               value={style.height}
               onChange={(e) => set('height', parseInt(e.target.value, 10) || 0)}
+              aria-label={t.heightAria}
               className="w-20 h-7 text-xs bg-background border border-border rounded px-2 text-foreground"
             />
           </div>
@@ -222,14 +231,14 @@ function NodeEditor({ nodeType, style, onChange, onApplyToExisting }: NodeEditor
       </div>
 
       <div className="border-t border-border pt-3">
-        <div className="text-xs text-muted-foreground mb-1">Default connection points</div>
-        <div className="text-xs text-muted-foreground/60 mb-2">New {NODE_TYPE_LABELS[nodeType]} nodes start with these (0–64 per side)</div>
+        <div className="text-xs text-muted-foreground mb-1">{t.connectionPoints}</div>
+        <div className="text-xs text-muted-foreground/60 mb-2">{t.connectionPointsHint(typeLabel)}</div>
         <div className="grid grid-cols-2 gap-2">
           {([
-            ['Top', 'top', 'topHandles'],
-            ['Right', 'right', 'rightHandles'],
-            ['Bottom', 'bottom', 'bottomHandles'],
-            ['Left', 'left', 'leftHandles'],
+            [t.sides.top, 'top', 'topHandles'],
+            [t.sides.right, 'right', 'rightHandles'],
+            [t.sides.bottom, 'bottom', 'bottomHandles'],
+            [t.sides.left, 'left', 'leftHandles'],
           ] as const).map(([label, side, key]) => (
             <div key={side} className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground w-12">{label}</span>
@@ -240,7 +249,7 @@ function NodeEditor({ nodeType, style, onChange, onApplyToExisting }: NodeEditor
                 step={1}
                 value={style[key] ?? sideDefault(side)}
                 onChange={(e) => set(key, clampHandles(side, parseInt(e.target.value, 10)))}
-                aria-label={`${label} default connection points`}
+                aria-label={t.sideAria(label)}
                 className="w-16 h-7 text-xs bg-background border border-border rounded px-2 text-foreground"
               />
             </div>
@@ -253,7 +262,7 @@ function NodeEditor({ nodeType, style, onChange, onApplyToExisting }: NodeEditor
         className="self-start bg-primary text-primary-foreground hover:bg-primary/90"
         onClick={onApplyToExisting}
       >
-        Apply to existing {NODE_TYPE_LABELS[nodeType]} nodes
+        {t.applyToNodes(typeLabel)}
       </Button>
     </div>
   )
@@ -269,6 +278,9 @@ interface EdgeEditorProps {
 }
 
 function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditorProps) {
+  const locale = useLocale()
+  const t = stylesMessages[locale]
+  const typeLabel = edgeTypeLabel(edgeType, locale)
   const set = useCallback(<K extends keyof EdgeTypeStyle>(k: K, v: EdgeTypeStyle[K]) => {
     onChange({ ...style, [k]: v })
   }, [style, onChange])
@@ -278,10 +290,10 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="text-sm font-semibold text-foreground">{EDGE_TYPE_LABELS[edgeType]}</div>
+      <div className="text-sm font-semibold text-foreground">{typeLabel}</div>
       <div className="flex flex-col gap-3">
         <ColorRow
-          label="Color"
+          label={t.color}
           color={style.color}
           opacity={style.opacity}
           onColorChange={(v) => set('color', v)}
@@ -292,7 +304,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
       <div className="border-t border-border pt-3 flex flex-col gap-3">
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-muted-foreground">Line style</span>
+            <span className="text-xs text-muted-foreground">{t.lineStyle}</span>
             <EdgeLineSwatch
               color={applyOpacity(style.color, style.opacity)}
               lineStyle={style.lineStyle}
@@ -313,7 +325,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
                   color: style.lineStyle === ls ? '#00d4ff' : '#8b949e',
                 }}
               >
-                {EDGE_LINE_STYLE_LABELS[ls]}
+                {lineStyleLabel(ls, locale)}
               </button>
             ))}
           </div>
@@ -321,7 +333,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
 
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-muted-foreground">Line width</span>
+            <span className="text-xs text-muted-foreground">{t.lineWidth}</span>
             <span className="text-xs text-muted-foreground">{style.widthMult}×</span>
           </div>
           <input
@@ -331,13 +343,13 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
             step={1}
             value={style.widthMult}
             onChange={(e) => set('widthMult', clampWidthMult(parseInt(e.target.value, 10)))}
-            aria-label="Line width multiplier"
+            aria-label={t.lineWidthAria}
             className="w-full h-1 accent-primary"
           />
         </div>
 
         <div>
-          <div className="text-xs text-muted-foreground mb-2">Path style</div>
+          <div className="text-xs text-muted-foreground mb-2">{t.pathStyle}</div>
           <div className="flex gap-2">
             {(['bezier', 'smooth'] as EdgePathStyle[]).map((ps) => (
               <button
@@ -351,23 +363,23 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
                   color: style.pathStyle === ps ? '#00d4ff' : '#8b949e',
                 }}
               >
-                {ps.charAt(0).toUpperCase() + ps.slice(1)}
+                {pathStyleLabel(ps, locale)}
               </button>
             ))}
           </div>
         </div>
 
         <div>
-          <div className="text-xs text-muted-foreground mb-2">Animation</div>
+          <div className="text-xs text-muted-foreground mb-2">{t.animation}</div>
           <select
             value={style.animated}
             onChange={(e) => set('animated', e.target.value as EdgeTypeStyle['animated'])}
             className="w-full h-7 text-xs bg-background border border-border rounded px-2 text-foreground"
           >
-            <option value="none">None</option>
-            <option value="basic">Basic</option>
-            <option value="flow">Flow</option>
-            <option value="snake">Snake</option>
+            <option value="none">{animModeLabel('none', locale)}</option>
+            <option value="basic">{animModeLabel('basic', locale)}</option>
+            <option value="flow">{animModeLabel('flow', locale)}</option>
+            <option value="snake">{animModeLabel('snake', locale)}</option>
           </select>
         </div>
 
@@ -375,7 +387,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
             whatever its own animation mode — no "Apply to existing" needed. */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-muted-foreground">Animation speed</span>
+            <span className="text-xs text-muted-foreground">{t.animSpeed}</span>
             <span className="text-xs text-muted-foreground">{animSpeed}×</span>
           </div>
           <input
@@ -385,24 +397,24 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
             step={0.25}
             value={animSpeed}
             onChange={(e) => set('animSpeed', clampAnimSpeed(parseFloat(e.target.value)))}
-            aria-label="Animation speed multiplier"
+            aria-label={t.animSpeedAria}
             className="w-full h-1 accent-primary"
           />
         </div>
 
         <div>
-          <div className="text-xs text-muted-foreground mb-1">Animation color</div>
-          <div className="text-xs text-muted-foreground/60 mb-2">Snake and Flow highlight. Basic keeps the line color.</div>
+          <div className="text-xs text-muted-foreground mb-1">{t.animColor}</div>
+          <div className="text-xs text-muted-foreground/60 mb-2">{t.animColorHint}</div>
           <div className="flex items-center gap-3">
             <input
               type="color"
               value={animColor ?? style.color}
               onChange={(e) => set('animColor', e.target.value)}
-              aria-label="Animation color"
+              aria-label={t.animColorAria}
               className="w-7 h-7 rounded cursor-pointer border border-border bg-transparent p-0.5"
             />
             <span className="text-xs text-muted-foreground flex-1">
-              {animColor ? animColor : 'Same as line'}
+              {animColor ? animColor : t.sameAsLine}
             </span>
             {animColor && (
               <button
@@ -410,17 +422,17 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
                 onClick={() => set('animColor', undefined)}
                 className="px-2 py-0.5 text-xs rounded border border-border text-muted-foreground hover:text-foreground"
               >
-                Reset
+                {t.reset}
               </button>
             )}
           </div>
         </div>
 
         <div>
-          <div className="text-xs text-muted-foreground mb-2">Endpoints</div>
+          <div className="text-xs text-muted-foreground mb-2">{t.endpoints}</div>
           <div className="flex flex-col gap-1.5">
-            <MarkerShapePicker label="Start" value={style.arrowStart} onChange={(s) => set('arrowStart', s)} />
-            <MarkerShapePicker label="End" value={style.arrowEnd} onChange={(s) => set('arrowEnd', s)} />
+            <MarkerShapePicker label={t.markerStart} value={style.arrowStart} onChange={(s) => set('arrowStart', s)} />
+            <MarkerShapePicker label={t.markerEnd} value={style.arrowEnd} onChange={(s) => set('arrowEnd', s)} />
           </div>
         </div>
 
@@ -435,7 +447,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
               onChange={(e) => set('showLqi', e.target.checked)}
               className="accent-primary cursor-pointer"
             />
-            Show LQI on the link
+            {t.showLqi}
           </label>
         )}
       </div>
@@ -445,7 +457,7 @@ function EdgeEditor({ edgeType, style, onChange, onApplyToExisting }: EdgeEditor
         className="self-start bg-primary text-primary-foreground hover:bg-primary/90"
         onClick={onApplyToExisting}
       >
-        Apply to existing {EDGE_TYPE_LABELS[edgeType]} edges
+        {t.applyToEdges(typeLabel)}
       </Button>
     </div>
   )
@@ -464,6 +476,8 @@ interface CustomStyleModalProps {
 }
 
 export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyleModalProps) {
+  const locale = useLocale()
+  const m = stylesMessages[locale]
   const { customStyle, setCustomStyle } = useThemeStore()
   const { markUnsaved, applyTypeNodeStyle, applyTypeEdgeStyle, applyAllCustomStyles } = useCanvasStore()
 
@@ -512,19 +526,19 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
   const handleApplyNodeType = (t: NodeType) => {
     const style = getNodeStyle(t)
     applyTypeNodeStyle(t, style)
-    toast.success(`Applied style to all ${NODE_TYPE_LABELS[t]} nodes`)
+    toast.success(m.toastAppliedNodes(nodeTypeLabel(t, locale)))
   }
 
   const handleApplyEdgeType = (t: EdgeType) => {
     const style = getEdgeStyle(t)
     applyTypeEdgeStyle(t, style)
-    toast.success(`Applied style to all ${EDGE_TYPE_LABELS[t]} edges`)
+    toast.success(m.toastAppliedEdges(edgeTypeLabel(t, locale)))
   }
 
   const handleSave = () => {
     setCustomStyle(draft)
     markUnsaved()
-    toast.success('Custom style saved — save your canvas to persist')
+    toast.success(m.toastSaved)
     onClose()
   }
 
@@ -532,7 +546,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
     setCustomStyle(draft)
     applyAllCustomStyles(draft)
     markUnsaved()
-    toast.success('Custom style applied to all nodes and edges')
+    toast.success(m.toastAppliedAll)
     onClose()
   }
 
@@ -543,7 +557,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
     <Dialog open={open} onOpenChange={handleOpen}>
       <DialogContent className="bg-popover border-border max-w-[calc(100%-2rem)] sm:max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0">
         <DialogHeader className="px-5 pt-5 pb-3 border-b border-border">
-          <DialogTitle className="text-sm font-semibold">Custom Style Editor</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{m.customTitle}</DialogTitle>
         </DialogHeader>
 
         <div className="flex flex-1 overflow-hidden min-h-0">
@@ -562,7 +576,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
                     color: tab === t ? '#00d4ff' : '#8b949e',
                   }}
                 >
-                  {t.charAt(0).toUpperCase() + t.slice(1)}
+                  {t === 'nodes' ? m.tabNodes : m.tabEdges}
                 </button>
               ))}
             </div>
@@ -572,7 +586,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
               {tab === 'nodes' && NODE_TYPE_GROUPS.map((group) => (
                 <Fragment key={group.label}>
                   <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-                    {group.label}
+                    {nodeGroupLabel(group.label, locale)}
                   </div>
                   {group.types.map((t) => {
                     const Icon = NODE_ICONS[t] ?? Circle
@@ -594,7 +608,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
                         }}
                       >
                         <Icon size={13} />
-                        <span className="flex-1 truncate">{NODE_TYPE_LABELS[t]}</span>
+                        <span className="flex-1 truncate">{nodeTypeLabel(t, locale)}</span>
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ background: swatchColor }}
@@ -625,7 +639,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
                       color: isSelected ? '#e6edf3' : '#8b949e',
                     }}
                   >
-                    <span className="flex-1 truncate">{EDGE_TYPE_LABELS[t]}</span>
+                    <span className="flex-1 truncate">{edgeTypeLabel(t, locale)}</span>
                     <EdgeLineSwatch
                       color={swatchColor}
                       lineStyle={lineStyle}
@@ -641,7 +655,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
           <div className="flex-1 overflow-y-auto p-5">
             {!selection && (
               <div className="flex items-center justify-center h-full text-xs text-muted-foreground">
-                Select a {tab === 'nodes' ? 'node type' : 'edge type'} from the list to edit its style
+                {tab === 'nodes' ? m.selectNodeHint : m.selectEdgeHint}
               </div>
             )}
 
@@ -676,7 +690,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
             className="text-muted-foreground hover:text-foreground"
             onClick={onClose}
           >
-            Cancel
+            {m.cancel}
           </Button>
           <div className="flex gap-2">
             <Button
@@ -686,7 +700,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
               className="border-border text-foreground hover:bg-secondary"
               onClick={handleSave}
             >
-              Save Custom Style
+              {m.saveCustomStyle}
             </Button>
             <Button
               type="button"
@@ -694,7 +708,7 @@ export function CustomStyleModal({ open, onClose, initialNodeType }: CustomStyle
               className="bg-primary text-primary-foreground hover:bg-primary/90"
               onClick={handleApplyAll}
             >
-              Apply All to Canvas
+              {m.applyAllToCanvas}
             </Button>
           </div>
         </div>

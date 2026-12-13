@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { proxmoxApi, type ProxmoxConnection } from '@/api/client'
 import { toast } from 'sonner'
+import { getLocale, useLocale } from '@/lib/locale'
+import { integrationsMessages } from '@/i18n/integrations'
 import type { ProxmoxNode, ProxmoxEdge, ProxmoxNodeType, ProxmoxCanvasMode } from './types'
 
 interface ProxmoxImportModalProps {
@@ -41,12 +43,6 @@ const DEVICE_TYPE_ICON: Record<ProxmoxNodeType, typeof Server> = {
   lxc: Container,
 }
 
-const DEVICE_TYPE_LABEL: Record<ProxmoxNodeType, string> = {
-  proxmox: 'Hosts',
-  vm: 'Virtual Machines',
-  lxc: 'LXC Containers',
-}
-
 const DEVICE_TYPE_COLOR: Record<ProxmoxNodeType, string> = {
   proxmox: '#e57000',
   vm: '#00d4ff',
@@ -54,6 +50,8 @@ const DEVICE_TYPE_COLOR: Record<ProxmoxNodeType, string> = {
 }
 
 export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryImported }: ProxmoxImportModalProps) {
+  const locale = useLocale()
+  const t = integrationsMessages[locale].proxmox
   const [form, setForm] = useState<ConnectionForm>(DEFAULT_FORM)
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
   const [connectionMsg, setConnectionMsg] = useState('')
@@ -85,7 +83,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
   }
 
   const handleTestConnection = async () => {
-    if (!form.host.trim()) { toast.error('Enter a Proxmox host'); return }
+    if (!form.host.trim()) { toast.error(t.hostRequired); return }
     setConnectionStatus('testing')
     try {
       const res = await proxmoxApi.testConnection(buildPayload())
@@ -93,17 +91,17 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
       setConnectionMsg(res.data.message)
     } catch (err) {
       setConnectionStatus('fail')
-      setConnectionMsg(extractError(err) ?? 'Request failed — check host address')
+      setConnectionMsg(extractError(err) ?? t.requestFailed)
     }
   }
 
   const handleFetchDevices = async () => {
-    if (!form.host.trim()) { toast.error('Enter a Proxmox host'); return }
+    if (!form.host.trim()) { toast.error(t.hostRequired); return }
     setLoading(true)
     try {
       if (importMode === 'pending') {
         await proxmoxApi.importToPending(buildPayload())
-        toast.success('Proxmox import started — track progress in Scan History')
+        toast.success(integrationsMessages[getLocale()].proxmox.importStarted)
         onInventoryImported?.()
         handleClose()
       } else {
@@ -111,14 +109,15 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
         setDevices(res.data.nodes)
         setEdges(res.data.edges)
         setChecked(new Set(res.data.nodes.map((n) => n.id)))
+        const current = integrationsMessages[getLocale()].proxmox
         if (res.data.device_count === 0) {
-          toast.info('No Proxmox guests found')
+          toast.info(current.noGuests)
         } else {
-          toast.success(`Found ${res.data.device_count} device${res.data.device_count !== 1 ? 's' : ''}`)
+          toast.success(current.foundDevices(res.data.device_count))
         }
       }
     } catch (err: unknown) {
-      toast.error(extractError(err) ?? 'Failed to fetch Proxmox inventory')
+      toast.error(extractError(err) ?? integrationsMessages[getLocale()].proxmox.fetchFailed)
     } finally {
       setLoading(false)
     }
@@ -140,7 +139,9 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
     const selectedIds = new Set(selectedDevices.map((d) => d.id))
     const selectedEdges = edges.filter((e) => selectedIds.has(e.source) && selectedIds.has(e.target))
     onAddToCanvas(selectedDevices, selectedEdges, canvasMode)
-    toast.success(`Added ${selectedDevices.length} device${selectedDevices.length !== 1 ? 's' : ''} to canvas`)
+    toast.success(
+      integrationsMessages[getLocale()].proxmox.addedDevices(selectedDevices.length),
+    )
     onClose()
   }
 
@@ -167,7 +168,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
         <DialogHeader>
           <DialogTitle className="text-foreground flex items-center gap-2">
             <Server size={16} style={{ color: ACCENT }} />
-            Proxmox VE Import
+            {t.title}
           </DialogTitle>
         </DialogHeader>
 
@@ -175,16 +176,16 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3">
               <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">Proxmox Host</Label>
+                <Label className="text-xs text-muted-foreground">{t.hostLabel}</Label>
                 <Input
                   value={form.host}
                   onChange={(e) => updateField('host', e.target.value)}
-                  placeholder="192.168.1.x or pve.local"
+                  placeholder={t.hostPlaceholder}
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Port</Label>
+                <Label className="text-xs text-muted-foreground">{t.portLabel}</Label>
                 <Input
                   value={form.port}
                   onChange={(e) => updateField('port', e.target.value)}
@@ -194,16 +195,16 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Token ID</Label>
+                <Label className="text-xs text-muted-foreground">{t.tokenIdLabel}</Label>
                 <Input
                   value={form.token_id}
                   onChange={(e) => updateField('token_id', e.target.value)}
-                  placeholder="user@pam!tokenname"
+                  placeholder={t.tokenIdPlaceholder}
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">Token Secret</Label>
+                <Label className="text-xs text-muted-foreground">{t.tokenSecretLabel}</Label>
                 <Input
                   value={form.token_secret}
                   onChange={(e) => updateField('token_secret', e.target.value)}
@@ -222,7 +223,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                     className="w-3 h-3 cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Verify TLS certificate
+                  {t.verifyTls}
                 </label>
               </div>
             </div>
@@ -238,12 +239,12 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                 {connectionStatus === 'testing' && <Loader2 size={12} className="animate-spin" />}
                 {connectionStatus === 'ok' && <CheckCircle2 size={12} />}
                 {connectionStatus === 'fail' && <XCircle size={12} />}
-                <span>{connectionStatus === 'testing' ? 'Testing…' : connectionMsg}</span>
+                <span>{connectionStatus === 'testing' ? t.testing : connectionMsg}</span>
               </div>
             )}
 
             <div className="space-y-2 rounded-md border border-border bg-background/60 px-3 py-2.5">
-              <span className="block text-xs text-muted-foreground">Send devices to</span>
+              <span className="block text-xs text-muted-foreground">{t.sendDevicesTo}</span>
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -254,7 +255,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                     className="cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Device inventory only
+                  {t.inventoryOnly}
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -265,7 +266,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                     className="cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Inventory + canvas
+                  {t.inventoryAndCanvas}
                 </label>
               </div>
             </div>
@@ -279,10 +280,9 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                   style={{ accentColor: ACCENT }}
                 />
                 <span>
-                  <span className="block text-foreground">Nest guests inside their host</span>
+                  <span className="block text-foreground">{t.nestGuests}</span>
                   <span className="block text-[11px] text-muted-foreground">
-                    Container mode: each Proxmox host is drawn as a box holding its VMs and LXCs.
-                    Off, they are separate nodes linked by virtual edges.
+                    {t.nestGuestsHint}
                   </span>
                 </span>
               </label>
@@ -298,7 +298,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                 {connectionStatus === 'testing'
                   ? <Loader2 size={13} className="animate-spin" />
                   : <CheckCircle2 size={13} />}
-                Test Connection
+                {t.testConnection}
               </Button>
               <Button
                 size="sm"
@@ -308,12 +308,13 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                 disabled={loading || connectionStatus === 'testing'}
               >
                 {loading ? <Loader2 size={13} className="animate-spin" /> : <Server size={13} />}
-                {importMode === 'pending' ? 'Import to Inventory' : 'Fetch Guests'}
+                {importMode === 'pending' ? t.importToInventory : t.fetchGuests}
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground italic">
-              Leave the token blank to use the token configured on the server (.env).
-              A read-only <span className="font-mono">PVEAuditor</span> role is enough.
+              {t.tokenNoteBefore}
+              <span className="font-mono">{t.tokenNoteRole}</span>
+              {t.tokenNoteAfter}
             </p>
           </div>
 
@@ -328,10 +329,10 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                     onChange={toggleAll}
                     className="w-3 h-3 cursor-pointer"
                     style={{ accentColor: ACCENT }}
-                    title="Select all"
+                    title={t.selectAll}
                   />
                   <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Devices ({checked.size}/{devices.length} selected)
+                    {t.devicesSelected(checked.size, devices.length)}
                   </span>
                 </div>
               </div>
@@ -346,7 +347,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
                       <div className="flex items-center gap-1.5 mb-1">
                         <Icon size={11} style={{ color }} />
                         <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color }}>
-                          {DEVICE_TYPE_LABEL[type]} ({group.length})
+                          {t.deviceTypes[type]} ({group.length})
                         </span>
                       </div>
                       {group.map((device) => (
@@ -390,7 +391,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
         </div>
 
         <DialogFooter className="gap-2 shrink-0 pt-2 border-t border-border">
-          <Button variant="ghost" onClick={handleClose}>Cancel</Button>
+          <Button variant="ghost" onClick={handleClose}>{integrationsMessages[locale].cancel}</Button>
           {devices.length > 0 && (
             <Button
               onClick={handleAddToCanvas}
@@ -399,7 +400,7 @@ export function ProxmoxImportModal({ open, onClose, onAddToCanvas, onInventoryIm
               className="gap-1.5"
             >
               <Plus size={13} />
-              Add {checked.size} to Canvas
+              {t.addToCanvas(checked.size)}
             </Button>
           )}
         </DialogFooter>

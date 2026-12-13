@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { zwaveApi } from '@/api/client'
 import { toast } from 'sonner'
+import { useLocale } from '@/lib/locale'
+import { getIotImportsMessages, iotImportsMessages } from '@/i18n/iotImports'
 import type { ZwaveNode, ZwaveEdge } from './types'
 
 interface ZwaveImportModalProps {
@@ -52,9 +54,9 @@ const DEVICE_TYPE_ICON = {
 } as const
 
 const DEVICE_TYPE_LABEL = {
-  zwave_coordinator: 'Controller',
-  zwave_router: 'Router',
-  zwave_enddevice: 'End Device',
+  zwave_coordinator: 'typeController',
+  zwave_router: 'typeRouter',
+  zwave_enddevice: 'typeEndDevice',
 } as const
 
 const DEVICE_TYPE_COLOR = {
@@ -64,6 +66,7 @@ const DEVICE_TYPE_COLOR = {
 } as const
 
 export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImported }: ZwaveImportModalProps) {
+  const m = iotImportsMessages[useLocale()]
   const [form, setForm] = useState<ConnectionForm>(DEFAULT_FORM)
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
   const [connectionMsg, setConnectionMsg] = useState('')
@@ -107,7 +110,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
   })
 
   const handleTestConnection = async () => {
-    if (!form.mqtt_host.trim()) { toast.error('Enter a broker hostname'); return }
+    if (!form.mqtt_host.trim()) { toast.error(m.enterBrokerHost); return }
     setConnectionStatus('testing')
     try {
       const res = await zwaveApi.testConnection({
@@ -127,7 +130,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
       }
     } catch {
       setConnectionStatus('fail')
-      setConnectionMsg('Request failed — check broker address')
+      setConnectionMsg(getIotImportsMessages().requestFailed)
     }
   }
 
@@ -139,12 +142,12 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
   }
 
   const handleFetchDevices = async () => {
-    if (!form.mqtt_host.trim()) { toast.error('Enter a broker hostname'); return }
+    if (!form.mqtt_host.trim()) { toast.error(m.enterBrokerHost); return }
     setLoading(true)
     try {
       if (importMode === 'pending') {
         await zwaveApi.importToPending(buildPayload())
-        toast.success('Z-Wave import started — track progress in Scan History')
+        toast.success(getIotImportsMessages().zwaveImportStarted)
         onInventoryImported?.(null)
         handleClose()
       } else {
@@ -152,14 +155,15 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
         setDevices(res.data.nodes)
         setEdges(res.data.edges)
         setChecked(new Set(res.data.nodes.map((n) => n.id)))
+        const t = getIotImportsMessages()
         if (res.data.device_count === 0) {
-          toast.info('No Z-Wave devices found')
+          toast.info(t.zwaveNoDevices)
         } else {
-          toast.success(`Found ${res.data.device_count} device${res.data.device_count !== 1 ? 's' : ''}`)
+          toast.success(t.foundDevices(res.data.device_count))
         }
       }
     } catch (err: unknown) {
-      toast.error(extractError(err) ?? 'Failed to fetch Z-Wave devices')
+      toast.error(extractError(err) ?? getIotImportsMessages().zwaveFetchFailed)
     } finally {
       setLoading(false)
     }
@@ -181,7 +185,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
     const selectedIds = new Set(selectedDevices.map((d) => d.id))
     const selectedEdges = edges.filter((e) => selectedIds.has(e.source) && selectedIds.has(e.target))
     onAddToCanvas(selectedDevices, selectedEdges)
-    toast.success(`Added ${selectedDevices.length} device${selectedDevices.length !== 1 ? 's' : ''} to canvas`)
+    toast.success(getIotImportsMessages().addedToCanvas(selectedDevices.length))
     onClose()
   }
 
@@ -207,7 +211,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
         <DialogHeader>
           <DialogTitle className="text-foreground flex items-center gap-2">
             <RadioTower size={16} style={{ color: ACCENT }} />
-            Z-Wave Import
+            {m.zwaveTitle}
           </DialogTitle>
         </DialogHeader>
 
@@ -216,16 +220,16 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3">
               <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">Broker Host</Label>
+                <Label className="text-xs text-muted-foreground">{m.brokerHost}</Label>
                 <Input
                   value={form.mqtt_host}
                   onChange={(e) => updateField('mqtt_host', e.target.value)}
-                  placeholder="192.168.1.x or mqtt.local"
+                  placeholder={m.brokerHostPlaceholder}
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Port</Label>
+                <Label className="text-xs text-muted-foreground">{m.port}</Label>
                 <Input
                   value={form.mqtt_port}
                   onChange={(e) => updateField('mqtt_port', e.target.value)}
@@ -235,7 +239,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">MQTT Prefix</Label>
+                <Label className="text-xs text-muted-foreground">{m.mqttPrefix}</Label>
                 <Input
                   value={form.prefix}
                   onChange={(e) => updateField('prefix', e.target.value)}
@@ -244,7 +248,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Gateway Name</Label>
+                <Label className="text-xs text-muted-foreground">{m.gatewayName}</Label>
                 <Input
                   value={form.gateway_name}
                   onChange={(e) => updateField('gateway_name', e.target.value)}
@@ -253,7 +257,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Username (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{m.usernameOptional}</Label>
                 <Input
                   value={form.mqtt_username}
                   onChange={(e) => updateField('mqtt_username', e.target.value)}
@@ -262,7 +266,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Password (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{m.passwordOptional}</Label>
                 <Input
                   value={form.mqtt_password}
                   onChange={(e) => updateField('mqtt_password', e.target.value)}
@@ -281,7 +285,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                     className="w-3 h-3 cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Use TLS (port 8883)
+                  {m.useTls}
                 </label>
                 <label
                   className={`flex items-center gap-1.5 text-xs cursor-pointer ${
@@ -297,7 +301,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                     }
                     className="w-3 h-3 accent-destructive cursor-pointer disabled:cursor-not-allowed"
                   />
-                  Skip cert verify (self-signed only)
+                  {m.skipCertVerify}
                 </label>
               </div>
             </div>
@@ -314,12 +318,12 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 {connectionStatus === 'testing' && <Loader2 size={12} className="animate-spin" />}
                 {connectionStatus === 'ok' && <CheckCircle2 size={12} />}
                 {connectionStatus === 'fail' && <XCircle size={12} />}
-                <span>{connectionStatus === 'testing' ? 'Testing…' : connectionMsg}</span>
+                <span>{connectionStatus === 'testing' ? m.testing : connectionMsg}</span>
               </div>
             )}
 
             <div className="space-y-2 rounded-md border border-border bg-background/60 px-3 py-2.5">
-              <span className="block text-xs text-muted-foreground">Send devices to</span>
+              <span className="block text-xs text-muted-foreground">{m.sendDevicesTo}</span>
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -330,7 +334,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                     className="cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Device inventory only
+                  {m.inventoryOnly}
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -341,7 +345,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                     className="cursor-pointer"
                     style={{ accentColor: ACCENT }}
                   />
-                  Inventory + canvas
+                  {m.inventoryAndCanvas}
                 </label>
               </div>
             </div>
@@ -356,7 +360,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 {connectionStatus === 'testing'
                   ? <Loader2 size={13} className="animate-spin" />
                   : <CheckCircle2 size={13} />}
-                Test Connection
+                {m.testConnection}
               </Button>
               <Button
                 size="sm"
@@ -366,11 +370,11 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                 disabled={loading || connectionStatus === 'testing'}
               >
                 {loading ? <Loader2 size={13} className="animate-spin" /> : <RadioTower size={13} />}
-                {importMode === 'pending' ? 'Import to Inventory' : 'Fetch Devices'}
+                {importMode === 'pending' ? m.importToInventory : m.fetchDevices}
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground italic">
-              Make sure the gateway name matches your Z-Wave JS UI configuration.
+              {m.gatewayHint}
             </p>
           </div>
 
@@ -386,10 +390,10 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                     onChange={toggleAll}
                     className="w-3 h-3 cursor-pointer"
                     style={{ accentColor: ACCENT }}
-                    title="Select all"
+                    title={m.selectAll}
                   />
                   <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Devices ({checked.size}/{devices.length} selected)
+                    {m.devicesSelected(checked.size, devices.length)}
                   </span>
                 </div>
               </div>
@@ -404,7 +408,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
                       <div className="flex items-center gap-1.5 mb-1">
                         <Icon size={11} style={{ color }} />
                         <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color }}>
-                          {DEVICE_TYPE_LABEL[type]} ({group.length})
+                          {m[DEVICE_TYPE_LABEL[type]]} ({group.length})
                         </span>
                       </div>
                       {group.map((device) => (
@@ -444,7 +448,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
         </div>
 
         <DialogFooter className="gap-2 shrink-0 pt-2 border-t border-border">
-          <Button variant="ghost" onClick={handleClose}>Cancel</Button>
+          <Button variant="ghost" onClick={handleClose}>{m.cancel}</Button>
           {devices.length > 0 && (
             <Button
               onClick={handleAddToCanvas}
@@ -453,7 +457,7 @@ export function ZwaveImportModal({ open, onClose, onAddToCanvas, onInventoryImpo
               className="gap-1.5"
             >
               <Plus size={13} />
-              Add {checked.size} to Canvas
+              {m.addToCanvas(checked.size)}
             </Button>
           )}
         </DialogFooter>

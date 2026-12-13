@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 import { documentsApi } from '@/api/client'
+import { getDocErrors } from '@/i18n/docErrors'
 import { isOverdue, withTags } from './frontmatter'
 import { isDescendant } from './tree'
 import type {
@@ -286,7 +287,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       const { data } = await documentsApi.list()
       set({ docs: data, loaded: true, loading: false })
     } catch (error) {
-      set({ loading: false, loaded: true, loadError: message(error, 'Could not load documents') })
+      set({ loading: false, loaded: true, loadError: message(error, getDocErrors().loadDocuments) })
     }
   },
 
@@ -322,7 +323,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       // Not awaited: the document renders now, the "Linked from" block fills in.
       void get().loadBacklinks(id)
     } catch (error) {
-      set({ openLoading: false, loadError: message(error, 'Could not open that document') })
+      set({ openLoading: false, loadError: message(error, getDocErrors().openDocument) })
     }
   },
 
@@ -413,7 +414,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       // newer preview (or the error of one it replaced).
       if (request !== previewRequest || get().openDoc?.id !== docId) return null
       previewBinding = []
-      set({ preview: null, previewLoading: false, loadError: message(error, 'Could not compare this document with the device') })
+      set({ preview: null, previewLoading: false, loadError: message(error, getDocErrors().compareDocument) })
       return null
     }
   },
@@ -483,9 +484,9 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       // ride along into a review built on a changed baseline.
       if (stale) {
         previewBinding = []
-        set({ preview: null, resolutions: {}, previewLoading: false, loadError: message(error, 'Could not apply the update') })
+        set({ preview: null, resolutions: {}, previewLoading: false, loadError: message(error, getDocErrors().applyUpdate) })
       } else {
-        set({ previewLoading: false, loadError: message(error, 'Could not apply the update') })
+        set({ previewLoading: false, loadError: message(error, getDocErrors().applyUpdate) })
       }
       return stale ? 'stale' : 'failed'
     }
@@ -524,7 +525,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       }))
       return true
     } catch (error) {
-      set({ saving: false, loadError: message(error, 'Could not save') })
+      set({ saving: false, loadError: message(error, getDocErrors().save) })
       return false
     }
   },
@@ -560,7 +561,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       }))
       return data
     } catch (error) {
-      set({ loadError: message(error, 'Could not create that document') })
+      set({ loadError: message(error, getDocErrors().createDocument) })
       return null
     }
   },
@@ -623,7 +624,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       })
       return true
     } catch (error) {
-      set({ loadError: message(error, 'Could not save the tags') })
+      set({ loadError: message(error, getDocErrors().saveTags) })
       return false
     }
   },
@@ -648,7 +649,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       }))
       return true
     } catch (error) {
-      set({ loadError: message(error, 'Could not set the icon') })
+      set({ loadError: message(error, getDocErrors().setIcon) })
       return false
     }
   },
@@ -662,7 +663,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       }))
       return true
     } catch (error) {
-      set({ loadError: message(error, 'Could not set the homepage') })
+      set({ loadError: message(error, getDocErrors().setHomepage) })
       return false
     }
   },
@@ -703,7 +704,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       set({ revisions: data, revisionsLoading: false })
     } catch (error) {
       if (get().openDoc?.id !== id) return
-      set({ revisionsLoading: false, loadError: message(error, 'Could not load the history') })
+      set({ revisionsLoading: false, loadError: message(error, getDocErrors().loadHistory) })
     }
   },
 
@@ -717,7 +718,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       const { data } = await documentsApi.revision(revisionId)
       set({ revisionPreview: { revision, body: data.body } })
     } catch (error) {
-      set({ loadError: message(error, 'Could not read that version') })
+      set({ loadError: message(error, getDocErrors().readVersion) })
     }
   },
 
@@ -754,7 +755,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       if (get().openDoc?.id === id && get().revisions.length > 0) await get().loadRevisions(id)
       return true
     } catch (error) {
-      set({ loadError: message(error, 'Could not regenerate that document') })
+      set({ loadError: message(error, getDocErrors().regenerateDocument) })
       return false
     }
   },
@@ -808,7 +809,7 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       const { data } = await documentsApi.search(query)
       set({ search: data, searching: false })
     } catch (error) {
-      set({ searching: false, loadError: message(error, 'Search failed') })
+      set({ searching: false, loadError: message(error, getDocErrors().searchFailed) })
     }
   },
 

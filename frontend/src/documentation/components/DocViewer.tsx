@@ -3,6 +3,8 @@ import { Menu } from '@base-ui/react/menu'
 import { Clock, Download, Ellipsis, History, House, Link2, Pencil, Plus, RefreshCw, Star, Trash2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { docBrowseMessages } from '@/i18n/docBrowse'
+import { useLocale } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 import { isOverdue, parseFrontmatter } from '../frontmatter'
 import { Markdown } from '../markdown/Markdown'
@@ -78,10 +80,10 @@ const NO_HISTORY: HistoryControls = {
 }
 
 /** The metadata a frontmatter block is worth surfacing as a chip. */
-const CHIPS: { key: string; label: string }[] = [
-  { key: 'criticality', label: 'Criticality' },
-  { key: 'owner', label: 'Owner' },
-  { key: 'review_every', label: 'Review' },
+const CHIPS: { key: 'criticality' | 'owner' | 'review_every' }[] = [
+  { key: 'criticality' },
+  { key: 'owner' },
+  { key: 'review_every' },
 ]
 
 export function DocViewer({
@@ -107,6 +109,7 @@ export function DocViewer({
   onSetTags,
   onSetIcon,
 }: Props) {
+  const t = docBrowseMessages[useLocale()]
   const controls = history ?? NO_HISTORY
   const { data } = useMemo(() => parseFrontmatter(doc.body), [doc.body])
   const [tagDraft, setTagDraft] = useState<string | null>(null)
@@ -172,7 +175,7 @@ export function DocViewer({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                title={doc.starred ? 'Unstar' : 'Star'}
+                title={doc.starred ? t.unstar : t.star}
                 aria-pressed={doc.starred}
                 onClick={onToggleStar}
                 className="cursor-pointer"
@@ -185,8 +188,8 @@ export function DocViewer({
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  title={doc.is_homepage ? 'This page is the homepage' : 'Set as homepage'}
-                  aria-label={doc.is_homepage ? 'This page is the homepage' : 'Set as homepage'}
+                  title={doc.is_homepage ? t.isHomepage : t.setHomepage}
+                  aria-label={doc.is_homepage ? t.isHomepage : t.setHomepage}
                   aria-pressed={Boolean(doc.is_homepage)}
                   disabled={doc.is_homepage}
                   onClick={onSetHomepage}
@@ -196,7 +199,7 @@ export function DocViewer({
                 </Button>
               )}
               <Button size="sm" variant="ghost" onClick={onEdit} className="cursor-pointer gap-1">
-                <Pencil size={13} /> Edit
+                <Pencil size={13} /> {t.edit}
               </Button>
               {doc.kind === 'device' && drifted && onUpdateFromDevice && (
                 <Button
@@ -204,7 +207,7 @@ export function DocViewer({
                   onClick={onUpdateFromDevice}
                   className="cursor-pointer gap-1.5 bg-[var(--status-online,#39d353)] text-[#0d1117] hover:bg-[var(--status-online,#39d353)]/90"
                 >
-                  <RefreshCw size={13} /> Update from device
+                  <RefreshCw size={13} /> {t.updateFromDevice}
                 </Button>
               )}
             </>
@@ -213,8 +216,8 @@ export function DocViewer({
             <Button
               size="icon-xs"
               variant="ghost"
-              title="Earlier versions of this document"
-              aria-label="Version history"
+              title={t.earlierVersions}
+              aria-label={t.versionHistory}
               aria-pressed={history.open}
               onClick={history.onToggle}
               className={cn('cursor-pointer', history.open && 'bg-muted')}
@@ -226,8 +229,8 @@ export function DocViewer({
           {!readOnly && doc.kind !== 'folder' && (
             <Menu.Root>
               <Menu.Trigger
-                title="More document actions"
-                aria-label="More document actions"
+                title={t.moreActions}
+                aria-label={t.moreActions}
                 className="flex size-6 cursor-pointer items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <Ellipsis size={14} />
@@ -239,7 +242,7 @@ export function DocViewer({
                       onClick={onRegenerate}
                       className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-muted focus:bg-muted"
                     >
-                      <RefreshCw size={13} /> Replace entire document…
+                      <RefreshCw size={13} /> {t.replaceDocument}
                     </Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
@@ -249,15 +252,15 @@ export function DocViewer({
           <Button
             size="icon-xs"
             variant="ghost"
-            title="Download this document as Markdown"
-            aria-label="Download this document"
+            title={t.downloadAsMarkdown}
+            aria-label={t.downloadDocument}
             onClick={onDownload}
             className="cursor-pointer"
           >
             <Download />
           </Button>
           {!readOnly && (
-            <Button size="icon-xs" variant="ghost" title="Delete this document" onClick={onDelete} className="cursor-pointer">
+            <Button size="icon-xs" variant="ghost" title={t.deleteDocument} onClick={onDelete} className="cursor-pointer">
               <Trash2 />
             </Button>
           )}
@@ -266,7 +269,7 @@ export function DocViewer({
         <div className="flex flex-wrap items-center gap-1.5 px-6 pt-2 text-[10px]">
           {CHIPS.filter((chip) => data[chip.key]).map((chip) => (
             <span key={chip.key} className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
-              {chip.label}: <span className="text-foreground">{String(data[chip.key])}</span>
+              {t.chips[chip.key]}: <span className="text-foreground">{String(data[chip.key])}</span>
             </span>
           ))}
           {doc.tags.map((tag) => (
@@ -281,8 +284,8 @@ export function DocViewer({
               {!readOnly && (
                 <button
                   type="button"
-                  aria-label={`Remove tag ${tag}`}
-                  onClick={() => onSetTags?.(doc.tags.filter((t) => t !== tag))}
+                  aria-label={t.removeTag(tag)}
+                  onClick={() => onSetTags?.(doc.tags.filter((existing) => existing !== tag))}
                   className="cursor-pointer opacity-60 hover:opacity-100"
                 >
                   <X size={10} />
@@ -297,14 +300,14 @@ export function DocViewer({
                 onClick={() => setTagDraft('')}
                 className="flex cursor-pointer items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
               >
-                <Plus size={10} /> Tag
+                <Plus size={10} /> {t.tag}
               </button>
             ) : (
               <input
                 autoFocus
                 value={tagDraft}
-                aria-label="New tag"
-                placeholder="tag, tag…"
+                aria-label={t.newTag}
+                placeholder={t.tagPlaceholder}
                 onChange={(event) => setTagDraft(event.target.value)}
                 onBlur={commitTags}
                 onKeyDown={(event) => {
@@ -322,8 +325,8 @@ export function DocViewer({
                 doc.icon ? (
                   <button
                     type="button"
-                    title="Change the tree icon"
-                    aria-label={`Tree icon ${doc.icon} — change`}
+                    title={t.changeTreeIcon}
+                    aria-label={t.treeIcon(doc.icon)}
                     className="flex cursor-pointer items-center rounded bg-muted px-1.5 py-0.5 text-[11px] leading-none hover:bg-muted/70"
                   >
                     {doc.icon}
@@ -331,10 +334,10 @@ export function DocViewer({
                 ) : (
                   <button
                     type="button"
-                    title="Give this document an emoji in the tree"
+                    title={t.addEmoji}
                     className="flex cursor-pointer items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
                   >
-                    <Plus size={10} /> Icon
+                    <Plus size={10} /> {t.icon}
                   </button>
                 )
               }
@@ -342,7 +345,7 @@ export function DocViewer({
           )}
           {!doc.edited_at && (
             <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
-              Only the generated header so far
+              {t.headerOnly}
             </span>
           )}
           {overdue &&
@@ -350,7 +353,7 @@ export function DocViewer({
               // Still worth saying the page may be stale; marking it reviewed
               // is a write, so the reader is told rather than offered a button.
               <span className="flex items-center gap-1 rounded bg-[var(--status-pending,#e3b341)]/15 px-1.5 py-0.5 text-[var(--status-pending,#e3b341)]">
-                <Clock size={10} /> Due for review
+                <Clock size={10} /> {t.dueForReview}
               </span>
             ) : (
               <button
@@ -358,12 +361,12 @@ export function DocViewer({
                 onClick={onMarkReviewed}
                 className="flex cursor-pointer items-center gap-1 rounded bg-[var(--status-pending,#e3b341)]/15 px-1.5 py-0.5 text-[var(--status-pending,#e3b341)]"
               >
-                <Clock size={10} /> Due for review — mark as reviewed
+                <Clock size={10} /> {t.markReviewed}
               </button>
             ))}
           {drifted && (
             <span className="flex items-center gap-1 rounded bg-[var(--status-pending,#e3b341)]/15 px-1.5 py-0.5 text-[var(--status-pending,#e3b341)]">
-              <RefreshCw size={10} /> The device has changed
+              <RefreshCw size={10} /> {t.deviceChanged}
             </span>
           )}
         </div>
@@ -389,7 +392,7 @@ export function DocViewer({
               id="backlinks-heading"
               className="mb-2 flex items-center gap-1.5 border-t border-border pt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70"
             >
-              <Link2 size={11} /> Linked from ({backlinks.length})
+              <Link2 size={11} /> {t.linkedFrom(backlinks.length)}
             </h2>
             <ul className="space-y-1">
               {backlinks.map((link) => (
@@ -426,9 +429,9 @@ export function DocViewer({
         />
       ) : (
         toc.length > 1 && (
-        <nav aria-label="On this page" className="hidden w-52 shrink-0 overflow-y-auto border-l border-border px-3 py-5 xl:block">
+        <nav aria-label={t.onThisPage} className="hidden w-52 shrink-0 overflow-y-auto border-l border-border px-3 py-5 xl:block">
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-            On this page
+            {t.onThisPage}
           </p>
           {toc.map((entry) => (
             <a

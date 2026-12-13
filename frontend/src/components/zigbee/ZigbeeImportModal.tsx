@@ -7,6 +7,8 @@ import { Label } from '@/components/ui/label'
 import { zigbeeApi } from '@/api/client'
 import { pollImportJob, PollAbortedError } from '@/utils/importJobPoll'
 import { toast } from 'sonner'
+import { useLocale } from '@/lib/locale'
+import { getIotImportsMessages, iotImportsMessages } from '@/i18n/iotImports'
 import type { ZigbeeNode, ZigbeeEdge } from './types'
 
 interface ZigbeeImportModalProps {
@@ -51,9 +53,9 @@ const DEVICE_TYPE_ICON = {
 } as const
 
 const DEVICE_TYPE_LABEL = {
-  zigbee_coordinator: 'Coordinator',
-  zigbee_router: 'Router',
-  zigbee_enddevice: 'End Device',
+  zigbee_coordinator: 'typeCoordinator',
+  zigbee_router: 'typeRouter',
+  zigbee_enddevice: 'typeEndDevice',
 } as const
 
 const DEVICE_TYPE_COLOR = {
@@ -63,6 +65,7 @@ const DEVICE_TYPE_COLOR = {
 } as const
 
 export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImported }: ZigbeeImportModalProps) {
+  const m = iotImportsMessages[useLocale()]
   const [form, setForm] = useState<ConnectionForm>(DEFAULT_FORM)
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
   const [connectionMsg, setConnectionMsg] = useState('')
@@ -110,7 +113,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
   })
 
   const handleTestConnection = async () => {
-    if (!form.mqtt_host.trim()) { toast.error('Enter a broker hostname'); return }
+    if (!form.mqtt_host.trim()) { toast.error(m.enterBrokerHost); return }
     setConnectionStatus('testing')
     try {
       const res = await zigbeeApi.testConnection({
@@ -130,7 +133,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
       }
     } catch {
       setConnectionStatus('fail')
-      setConnectionMsg('Request failed — check broker address')
+      setConnectionMsg(getIotImportsMessages().requestFailed)
     }
   }
 
@@ -142,12 +145,12 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
   }
 
   const handleFetchDevices = async () => {
-    if (!form.mqtt_host.trim()) { toast.error('Enter a broker hostname'); return }
+    if (!form.mqtt_host.trim()) { toast.error(m.enterBrokerHost); return }
     setLoading(true)
     try {
       if (importMode === 'pending') {
         await zigbeeApi.importToPending(buildPayload())
-        toast.success('Zigbee import started — track progress in Scan History')
+        toast.success(getIotImportsMessages().zigbeeImportStarted)
         onInventoryImported?.(null)
         handleClose()
       } else {
@@ -164,15 +167,16 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
         setDevices(result.nodes)
         setEdges(result.edges)
         setChecked(new Set(result.nodes.map((n) => n.id)))
+        const t = getIotImportsMessages()
         if (result.device_count === 0) {
-          toast.info('No Zigbee devices found in the network map')
+          toast.info(t.zigbeeNoDevices)
         } else {
-          toast.success(`Found ${result.device_count} device${result.device_count !== 1 ? 's' : ''}`)
+          toast.success(t.foundDevices(result.device_count))
         }
       }
     } catch (err: unknown) {
       if (err instanceof PollAbortedError) return
-      toast.error(extractError(err) ?? 'Failed to fetch Zigbee devices')
+      toast.error(extractError(err) ?? getIotImportsMessages().zigbeeFetchFailed)
     } finally {
       setLoading(false)
     }
@@ -194,7 +198,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
     const selectedIds = new Set(selectedDevices.map((d) => d.id))
     const selectedEdges = edges.filter((e) => selectedIds.has(e.source) && selectedIds.has(e.target))
     onAddToCanvas(selectedDevices, selectedEdges)
-    toast.success(`Added ${selectedDevices.length} device${selectedDevices.length !== 1 ? 's' : ''} to canvas`)
+    toast.success(getIotImportsMessages().addedToCanvas(selectedDevices.length))
     onClose()
   }
 
@@ -222,7 +226,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
         <DialogHeader>
           <DialogTitle className="text-foreground flex items-center gap-2">
             <Network size={16} className="text-primary" />
-            Zigbee2MQTT Import
+            {m.zigbeeTitle}
           </DialogTitle>
         </DialogHeader>
 
@@ -231,16 +235,16 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3">
               <div className="col-span-2 space-y-1">
-                <Label className="text-xs text-muted-foreground">Broker Host</Label>
+                <Label className="text-xs text-muted-foreground">{m.brokerHost}</Label>
                 <Input
                   value={form.mqtt_host}
                   onChange={(e) => updateField('mqtt_host', e.target.value)}
-                  placeholder="192.168.1.x or mqtt.local"
+                  placeholder={m.brokerHostPlaceholder}
                   className="font-mono text-sm bg-background border-border"
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Port</Label>
+                <Label className="text-xs text-muted-foreground">{m.port}</Label>
                 <Input
                   value={form.mqtt_port}
                   onChange={(e) => updateField('mqtt_port', e.target.value)}
@@ -250,7 +254,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Base Topic</Label>
+                <Label className="text-xs text-muted-foreground">{m.baseTopic}</Label>
                 <Input
                   value={form.base_topic}
                   onChange={(e) => updateField('base_topic', e.target.value)}
@@ -259,7 +263,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Username (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{m.usernameOptional}</Label>
                 <Input
                   value={form.mqtt_username}
                   onChange={(e) => updateField('mqtt_username', e.target.value)}
@@ -268,7 +272,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Password (optional)</Label>
+                <Label className="text-xs text-muted-foreground">{m.passwordOptional}</Label>
                 <Input
                   value={form.mqtt_password}
                   onChange={(e) => updateField('mqtt_password', e.target.value)}
@@ -286,7 +290,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     onChange={(e) => toggleTls(e.target.checked)}
                     className="w-3 h-3 accent-primary cursor-pointer"
                   />
-                  Use TLS (port 8883)
+                  {m.useTls}
                 </label>
                 <label
                   className={`flex items-center gap-1.5 text-xs cursor-pointer ${
@@ -302,7 +306,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     }
                     className="w-3 h-3 accent-destructive cursor-pointer disabled:cursor-not-allowed"
                   />
-                  Skip cert verify (self-signed only)
+                  {m.skipCertVerify}
                 </label>
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
                   <input
@@ -313,8 +317,8 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     }
                     className="w-3 h-3 accent-[#a855f7] cursor-pointer"
                   />
-                  Import mesh links
-                  <span className="text-muted-foreground/50">(neighbour links — many more edges)</span>
+                  {m.importMeshLinks}
+                  <span className="text-muted-foreground/50">{m.meshLinksHint}</span>
                 </label>
               </div>
             </div>
@@ -331,12 +335,12 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 {connectionStatus === 'testing' && <Loader2 size={12} className="animate-spin" />}
                 {connectionStatus === 'ok' && <CheckCircle2 size={12} />}
                 {connectionStatus === 'fail' && <XCircle size={12} />}
-                <span>{connectionStatus === 'testing' ? 'Testing…' : connectionMsg}</span>
+                <span>{connectionStatus === 'testing' ? m.testing : connectionMsg}</span>
               </div>
             )}
 
             <div className="space-y-2 rounded-md border border-border bg-background/60 px-3 py-2.5">
-              <span className="block text-xs text-muted-foreground">Send devices to</span>
+              <span className="block text-xs text-muted-foreground">{m.sendDevicesTo}</span>
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -346,7 +350,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     onChange={() => setImportMode('pending')}
                     className="accent-primary cursor-pointer"
                   />
-                  Device inventory only
+                  {m.inventoryOnly}
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
                   <input
@@ -356,7 +360,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     onChange={() => setImportMode('canvas')}
                     className="accent-primary cursor-pointer"
                   />
-                  Inventory + canvas
+                  {m.inventoryAndCanvas}
                 </label>
               </div>
             </div>
@@ -371,7 +375,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 {connectionStatus === 'testing'
                   ? <Loader2 size={13} className="animate-spin" />
                   : <CheckCircle2 size={13} />}
-                Test Connection
+                {m.testConnection}
               </Button>
               <Button
                 size="sm"
@@ -381,11 +385,11 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                 disabled={loading || connectionStatus === 'testing'}
               >
                 {loading ? <Loader2 size={13} className="animate-spin" /> : <Network size={13} />}
-                {importMode === 'pending' ? 'Import to Inventory' : 'Fetch Devices'}
+                {importMode === 'pending' ? m.importToInventory : m.fetchDevices}
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground italic">
-              Fetching the network map can take several minutes on large meshes.
+              {m.fetchHint}
             </p>
           </div>
 
@@ -400,10 +404,10 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                     ref={(el) => { if (el) el.indeterminate = checked.size > 0 && checked.size < devices.length }}
                     onChange={toggleAll}
                     className="w-3 h-3 accent-primary cursor-pointer"
-                    title="Select all"
+                    title={m.selectAll}
                   />
                   <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Devices ({checked.size}/{devices.length} selected)
+                    {m.devicesSelected(checked.size, devices.length)}
                   </span>
                 </div>
               </div>
@@ -418,7 +422,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
                       <div className="flex items-center gap-1.5 mb-1">
                         <Icon size={11} style={{ color }} />
                         <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color }}>
-                          {DEVICE_TYPE_LABEL[type]} ({group.length})
+                          {m[DEVICE_TYPE_LABEL[type]]} ({group.length})
                         </span>
                       </div>
                       {group.map((device) => (
@@ -465,7 +469,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
         </div>
 
         <DialogFooter className="gap-2 shrink-0 pt-2 border-t border-border">
-          <Button variant="ghost" onClick={handleClose}>Cancel</Button>
+          <Button variant="ghost" onClick={handleClose}>{m.cancel}</Button>
           {devices.length > 0 && (
             <Button
               onClick={handleAddToCanvas}
@@ -474,7 +478,7 @@ export function ZigbeeImportModal({ open, onClose, onAddToCanvas, onInventoryImp
               className="gap-1.5"
             >
               <Plus size={13} />
-              Add {checked.size} to Canvas
+              {m.addToCanvas(checked.size)}
             </Button>
           )}
         </DialogFooter>

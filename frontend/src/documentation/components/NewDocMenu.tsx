@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { cn } from '@/lib/utils'
+import { useLocale } from '@/lib/locale'
+import { docEditorMessages } from '@/i18n/docEditor'
 
 import { DOC_TEMPLATES } from '../types'
 
@@ -37,6 +39,8 @@ const MARGIN = 8
 const GAP = 4
 
 export function NewDocMenu({ trigger, placement = 'up', parentId, onCreate, onCreateFolder }: Props) {
+  const locale = useLocale()
+  const t = docEditorMessages[locale].newDoc
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const anchor = useRef<HTMLDivElement>(null)
@@ -109,14 +113,14 @@ export function NewDocMenu({ trigger, placement = 'up', parentId, onCreate, onCr
                 role="menuitem"
                 onClick={async () => {
                   setOpen(false)
-                  const title = window.prompt('Folder name')
+                  const title = window.prompt(t.folderName)
                   if (!title?.trim()) return
                   await onCreateFolder({ title: title.trim(), parentId })
                 }}
                 className="flex w-full cursor-pointer flex-col items-start border-b border-border px-3 py-1.5 text-left hover:bg-muted"
               >
-                <span className="text-xs">Folder</span>
-                <span className="text-[10px] text-muted-foreground">Group pages and other folders</span>
+                <span className="text-xs">{t.folder}</span>
+                <span className="text-[10px] text-muted-foreground">{t.folderHint}</span>
               </button>
             )}
             {DOC_TEMPLATES.map((template) => (
@@ -126,14 +130,14 @@ export function NewDocMenu({ trigger, placement = 'up', parentId, onCreate, onCr
                 role="menuitem"
                 onClick={async () => {
                   setOpen(false)
-                  const title = window.prompt('Document title', template.label)
+                  const title = window.prompt(t.documentTitle, t.templates[template.id].label)
                   if (!title?.trim()) return
                   await onCreate({ title: title.trim(), templateId: template.id, parentId })
                 }}
                 className="flex w-full cursor-pointer flex-col items-start px-3 py-1.5 text-left hover:bg-muted"
               >
-                <span className="text-xs">{template.label}</span>
-                <span className="text-[10px] text-muted-foreground">{template.hint}</span>
+                <span className="text-xs">{t.templates[template.id].label}</span>
+                <span className="text-[10px] text-muted-foreground">{t.templates[template.id].hint}</span>
               </button>
             ))}
           </div>,

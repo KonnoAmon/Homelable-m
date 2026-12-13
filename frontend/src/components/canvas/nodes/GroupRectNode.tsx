@@ -3,6 +3,8 @@ import { Handle, Position, NodeResizer, type NodeProps, type Node } from '@xyflo
 import { ChevronDown } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { getZoneChildren } from '@/utils/collapseFilter'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import type { NodeData, TextPosition } from '@/types'
 
 const FONT_FAMILIES: Record<string, string> = {
@@ -37,6 +39,8 @@ const HANDLE_SIDES = [
 ] as const
 
 export function GroupRectNode({ id, data, selected }: NodeProps<Node<NodeData>>) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const setEditingGroupRectId = useCanvasStore((s) => s.setEditingGroupRectId)
   const toggleNodeCollapsed = useCanvasStore((s) => s.toggleNodeCollapsed)
   const nodes = useCanvasStore((s) => s.nodes)
@@ -165,7 +169,8 @@ export function GroupRectNode({ id, data, selected }: NodeProps<Node<NodeData>>)
               transition: 'all 0.2s ease-out, transform 0.2s ease-out',
               transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
             }}
-            title={isCollapsed ? `Show ${childrenCount} hidden items` : `Hide ${childrenCount} items`}
+            title={isCollapsed ? t.showHiddenItems(childrenCount) : t.hideItems(childrenCount)}
+            aria-label={isCollapsed ? t.showHiddenItems(childrenCount) : t.hideItems(childrenCount)}
           >
             <ChevronDown size={14} />
           </button>

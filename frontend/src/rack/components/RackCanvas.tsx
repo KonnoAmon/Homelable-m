@@ -20,6 +20,9 @@ import {
 } from '@xyflow/react'
 import { Plus } from 'lucide-react'
 import { isTypingTarget } from '@/utils/keyboard'
+import { rackViewMessages } from '@/i18n/rackView'
+import { controlsMessages } from '@/i18n/controls'
+import { useLocale } from '@/lib/locale'
 import { rackHeight, rackWidth } from '../layout'
 import { useRackStore } from '../store'
 import { useRackPalette } from '../rackTheme'
@@ -32,6 +35,9 @@ import { RackSettingsModal } from './RackSettingsModal'
 const nodeTypes = { rack: RackFlowNode }
 
 function RackCanvasInner() {
+  const locale = useLocale()
+  const t = rackViewMessages[locale]
+  const controlsT = controlsMessages[locale]
   const racks = useRackStore((s) => s.racks)
   const moveRack = useRackStore((s) => s.moveRack)
   const selectDevice = useRackStore((s) => s.selectDevice)
@@ -164,7 +170,7 @@ function RackCanvasInner() {
   if (loadError) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-destructive">
-        Rack canvas could not be loaded.
+        {t.loadError}
       </div>
     )
   }
@@ -181,6 +187,7 @@ function RackCanvasInner() {
       minZoom={0.2}
       maxZoom={3}
       proOptions={{ hideAttribution: true }}
+      ariaLabelConfig={controlsT.ariaLabelConfig}
       style={{ background: palette.canvas }}
     >
       <Background variant={BackgroundVariant.Dots} gap={24} size={1} color={palette.dot} />
@@ -190,21 +197,21 @@ function RackCanvasInner() {
         // z-10 clears .react-flow__renderer (z-index 4); without it the pane sits
         // on top and swallows the clicks as a canvas drag.
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 text-center">
-          <p className="text-sm text-muted-foreground">This rack canvas is empty.</p>
+          <p className="text-sm text-muted-foreground">{t.empty}</p>
           <div className="pointer-events-auto flex gap-2">
             <button
               type="button"
               onClick={() => addRack({ style: palette.defaultRackStyle })}
               className="flex items-center gap-1.5 rounded border border-primary px-3 py-1.5 text-xs text-primary hover:bg-primary/10 cursor-pointer"
             >
-              <Plus size={14} /> Add a rack
+              <Plus size={14} /> {t.addARack}
             </button>
             <button
               type="button"
               onClick={loadDemo}
               className="rounded border border-secondary bg-popover px-3 py-1.5 text-xs text-muted-foreground hover:border-border hover:text-[#c9d1d9] cursor-pointer"
             >
-              Load a sample rack
+              {t.loadSampleRack}
             </button>
           </div>
         </div>

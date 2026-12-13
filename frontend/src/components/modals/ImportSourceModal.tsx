@@ -2,6 +2,8 @@ import { Network, RadioTower, Server, HardDrive, Wifi, ArrowRight, Clock } from 
 import type { LucideIcon } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { brandIconUrl } from '@/utils/nodeIcons'
+import { useLocale } from '@/lib/locale'
+import { inventoryListsMessages } from '@/i18n/inventoryLists'
 
 export type ImportSourceKey = 'zigbee' | 'zwave' | 'proxmox' | 'unraid' | 'unifi'
 
@@ -91,6 +93,7 @@ const SOURCES: ImportSource[] = [
  * links reads worse the longer it gets.
  */
 export function ImportSourceModal({ open, onClose, onPick }: ImportSourceModalProps) {
+  const t = inventoryListsMessages[useLocale()]
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       {/* The dialog primitive pins `sm:max-w-sm`, and a variant utility outranks
@@ -101,10 +104,9 @@ export function ImportSourceModal({ open, onClose, onPick }: ImportSourceModalPr
         style={{ maxWidth: 'min(1120px, calc(100vw - 3rem))' }}
       >
         <DialogHeader>
-          <DialogTitle className="text-foreground">Import from…</DialogTitle>
+          <DialogTitle className="text-foreground">{t.importFromTitle}</DialogTitle>
           <DialogDescription>
-            Pick a source to pull devices from. Everything lands in the Device Inventory first — nothing
-            touches the canvas until you approve it.
+            {t.importFromDescription}
           </DialogDescription>
         </DialogHeader>
 
@@ -122,13 +124,15 @@ export function ImportSourceModal({ open, onClose, onPick }: ImportSourceModalPr
 
 function ImportSourceTile({ source, onPick }: { source: ImportSource; onPick: () => void }) {
   const Fallback = source.fallbackIcon
+  const t = inventoryListsMessages[useLocale()]
+  const copy = t.sources[source.key]
 
   return (
     <button
       type="button"
       onClick={onPick}
       data-tour={source.dataTour}
-      aria-label={`Import from ${source.label}`}
+      aria-label={t.importFrom(source.label)}
       className="group relative flex flex-col gap-3 rounded-lg border border-border bg-secondary p-4 text-left transition-colors cursor-pointer hover:bg-[#2a313a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       {/* The accent only shows on hover/focus — four saturated brand colors side
@@ -154,12 +158,12 @@ function ImportSourceTile({ source, onPick }: { source: ImportSource; onPick: ()
 
       <div className="space-y-1">
         <div className="text-sm font-medium text-foreground">{source.label}</div>
-        <p className="text-xs leading-relaxed text-muted-foreground">{source.description}</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">{copy.description}</p>
       </div>
 
       <div className="mt-auto space-y-2 pt-1">
         <div className="flex flex-wrap gap-1">
-          {source.imports.map((item) => (
+          {copy.imports.map((item) => (
             <span
               key={item}
               className="rounded border border-border bg-popover px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
@@ -171,8 +175,8 @@ function ImportSourceTile({ source, onPick }: { source: ImportSource; onPick: ()
         <div className="flex items-start gap-1 text-[11px] text-muted-foreground">
           <Clock size={11} className="mt-0.5 shrink-0" />
           <span>
-            {source.duration}
-            {source.durationNote && <span className="text-muted-foreground/70"> · {source.durationNote}</span>}
+            {copy.duration}
+            {copy.durationNote && <span className="text-muted-foreground/70"> · {copy.durationNote}</span>}
           </span>
         </div>
       </div>

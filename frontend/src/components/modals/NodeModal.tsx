@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { NODE_TYPE_LABELS, type NodeData, type NodeType, type CheckMethod, type NodeTypeStyle } from '@/types'
+import { type NodeData, type NodeType, type CheckMethod, type NodeTypeStyle } from '@/types'
 import { useThemeStore } from '@/stores/themeStore'
 import { resolveNodeColors } from '@/utils/nodeColors'
 import { ICON_REGISTRY, NODE_TYPE_DEFAULT_ICONS, isBrandIconKey, brandIconSlug, brandIconUrl, resolveCustomIcon } from '@/utils/nodeIcons'
@@ -16,6 +16,9 @@ import { IconPickerPanel } from './IconPickerPanel'
 import { MAX_HANDLES, MAX_PORT_LABEL_LENGTH, MIN_HANDLES, SIDES, clampHandles, handleId, normalizePortLabels, sideDefault, handleCountField, type Side } from '@/utils/handleUtils'
 import { isValidParentNode } from '@/utils/virtualEdgeParent'
 import { NODE_TYPE_GROUPS, isFurnitureType } from '@/utils/nodeTypeGroups'
+import { useLocale } from '@/lib/locale'
+import { nodeEditorMessages } from '@/i18n/nodeEditor'
+import { nodeGroupLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
 
 // Maps a side to its per-type default field on NodeTypeStyle.
 const SIDE_STYLE_KEY: Record<Side, keyof NodeTypeStyle> = {
@@ -35,6 +38,7 @@ function CPStepper({ label, side, value, onChange }: {
   value: number
   onChange: (v: number) => void
 }) {
+  const t = nodeEditorMessages[useLocale()]
   const min = MIN_HANDLES
   const labelEl = <span className="text-[10px] text-muted-foreground/80 leading-none">{label}</span>
   const belowLabel = side === 'bottom'
@@ -45,7 +49,7 @@ function CPStepper({ label, side, value, onChange }: {
       <div className="flex items-center h-7 rounded-md border border-border bg-background overflow-hidden">
         <button
           type="button"
-          aria-label={`Decrease ${label} connection points`}
+          aria-label={t.decreasePoints(label)}
           onClick={() => onChange(clampHandles(side, value - 1))}
           disabled={value <= min}
           className={btn}
@@ -57,13 +61,13 @@ function CPStepper({ label, side, value, onChange }: {
           min={min}
           max={MAX_HANDLES}
           value={value}
-          aria-label={`${label} connection points`}
+          aria-label={t.pointsCount(label)}
           onChange={(e) => onChange(clampHandles(side, Number(e.target.value)))}
           className="w-9 h-full bg-transparent text-center text-xs font-mono text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         <button
           type="button"
-          aria-label={`Increase ${label} connection points`}
+          aria-label={t.increasePoints(label)}
           onClick={() => onChange(clampHandles(side, value + 1))}
           disabled={value >= MAX_HANDLES}
           className={btn}
@@ -82,17 +86,6 @@ const ZIGBEE_TYPES: NodeType[] = ['zigbee_coordinator', 'zigbee_router', 'zigbee
 const ZWAVE_TYPES: NodeType[] = ['zwave_coordinator', 'zwave_router', 'zwave_enddevice']
 // Mesh radio devices aren't IP-reachable, so they default to no status check.
 const MESH_TYPES: NodeType[] = [...ZIGBEE_TYPES, ...ZWAVE_TYPES]
-
-const CHECK_METHOD_LABELS: Record<CheckMethod, string> = {
-  none: 'None',
-  ping: 'Ping',
-  http: 'HTTP',
-  https: 'HTTPS',
-  tcp: 'TCP',
-  ssh: 'SSH',
-  prometheus: 'Prometheus',
-  health: 'Health',
-}
 
 const DEFAULT_DATA: Partial<NodeData> = {
   type: 'server',
@@ -120,14 +113,17 @@ interface NodeModalProps {
   onClose: () => void
   onSubmit: (data: Partial<NodeData>) => void
   initial?: Partial<NodeData>
+  /**
+   * Whether this instance creates a node or edits one. `initial` only seeds the
+   * form and can also be used to prefill an add form, so it does not imply edit.
+   */
+  mode?: 'add' | 'edit'
   title?: string
   parentCandidates?: ParentCandidate[]
   currentNodeId?: string
   /** Shortcut: open the Custom Style editor for this node's type (canvas-wide). */
   onEditTypeStyle?: (type: NodeType) => void
 }
-
-const SIDE_LABELS: Record<Side, string> = { top: 'Top', bottom: 'Bottom', left: 'Left', right: 'Right' }
 
 /**
  * One short text field per connection point, grouped by side, for the label the
@@ -139,11 +135,12 @@ function PortLabelFields({ counts, labels, onChange }: {
   labels: Record<string, string> | undefined
   onChange: (id: string, value: string) => void
 }) {
+  const t = nodeEditorMessages[useLocale()]
   return (
     <div className="flex flex-col gap-1.5">
       {SIDES.filter((side) => counts[side] > 0).map((side) => (
         <div key={side} className="flex items-start gap-2">
-          <span className="w-11 shrink-0 pt-1.5 text-[10px] text-muted-foreground/80">{SIDE_LABELS[side]}</span>
+          <span className="w-11 shrink-0 pt-1.5 text-[10px] text-muted-foreground/80">{t.sides[side]}</span>
           <div className="flex flex-wrap gap-1">
             {Array.from({ length: counts[side] }, (_, idx) => {
               const id = handleId(side, idx)
@@ -154,7 +151,7 @@ function PortLabelFields({ counts, labels, onChange }: {
                   value={labels?.[id] ?? ''}
                   placeholder={String(idx + 1)}
                   maxLength={MAX_PORT_LABEL_LENGTH}
-                  aria-label={`${SIDE_LABELS[side]} port ${idx + 1} label`}
+                  aria-label={t.portLabel(t.sides[side], idx + 1)}
                   onChange={(e) => onChange(id, e.target.value)}
                   className="w-10 h-6 rounded border border-border bg-background text-center text-xs font-mono text-foreground outline-none placeholder:text-muted-foreground/40 focus:border-[#ff6e00]"
                 />
@@ -169,7 +166,11 @@ function PortLabelFields({ counts, labels, onChange }: {
 
 // NodeModal is always mounted with a key that changes on open/edit, so useState
 // initial value is enough - no need for a reset effect.
-export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node', parentCandidates = [], currentNodeId, onEditTypeStyle }: NodeModalProps) {
+export function NodeModal({ open, onClose, onSubmit, initial, mode = 'add', title, parentCandidates = [], currentNodeId, onEditTypeStyle }: NodeModalProps) {
+  const locale = useLocale()
+  const t = nodeEditorMessages[locale]
+  const isEditing = mode === 'edit'
+  const dialogTitle = title ?? (isEditing ? t.editTitle : t.addTitle)
   const merged = { ...DEFAULT_DATA, ...initial }
   if (MESH_TYPES.includes((merged.type ?? '') as NodeType)) merged.check_method = 'none'
   const [form, setForm] = useState<Partial<NodeData>>(merged)
@@ -236,18 +237,18 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-popover border-border text-foreground max-w-[calc(100%-2rem)] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
             {/* ── LEFT column: identity & network ── */}
             <div className="flex flex-col gap-4 min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">Information</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">{t.information}</div>
             <div className="grid grid-cols-2 gap-3">
             {/* Type + Icon on the same row */}
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Type</Label>
+              <Label className="text-xs text-muted-foreground">{t.type}</Label>
               <Select value={form.type} onValueChange={(v) => {
                 const t = v as NodeType
                 setForm((f) => {
@@ -262,8 +263,8 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                   return next
                 })
               }}>
-                <SelectTrigger className={`bg-secondary border-border text-sm h-8 w-full cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label="Node type selector">
-                  <SelectValue>{NODE_TYPE_LABELS[(form.type ?? 'server') as NodeType]}</SelectValue>
+                <SelectTrigger className={`bg-secondary border-border text-sm h-8 w-full cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={t.typeSelector}>
+                  <SelectValue>{nodeTypeLabel((form.type ?? 'server') as NodeType, locale)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent className="bg-secondary border-border">
                   {NODE_TYPE_GROUPS.map((group, i) => (
@@ -271,11 +272,11 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                       {i > 0 && <SelectSeparator className="bg-border" />}
                       <SelectGroup>
                         <SelectLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-2 py-1">
-                          {group.label}
+                          {nodeGroupLabel(group.label, locale)}
                         </SelectLabel>
                         {group.types.map((type) => (
                           <SelectItem key={type} value={type} className="text-sm pl-4">
-                            {NODE_TYPE_LABELS[type]}
+                            {nodeTypeLabel(type, locale)}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -288,14 +289,14 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
             {/* Icon */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">Icon</Label>
+                <Label className="text-xs text-muted-foreground">{t.icon}</Label>
                 {form.custom_icon && (
                   <button
                     type="button"
                     onClick={() => { set('custom_icon', undefined); setIconPickerOpen(false) }}
                     className="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
                   >
-                    <RotateCcw size={10} /> Reset
+                    <RotateCcw size={10} /> {t.reset}
                   </button>
                 )}
               </div>
@@ -304,7 +305,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                 type="button"
                 onClick={() => setIconPickerOpen((o) => !o)}
                 className={`flex items-center justify-between gap-2 h-8 px-3 bg-secondary border border-border text-sm transition-colors w-full cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`}
-                aria-label="Icon picker trigger"
+                aria-label={t.iconPickerTrigger}
               >
                 <span className="flex items-center gap-2 min-w-0">
                   {(() => {
@@ -321,7 +322,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                       return <>{createElement(entry.icon, { size: 13, className: 'text-primary shrink-0' })}<span className="text-foreground truncate">{entry.label}</span></>
                     }
                     const defaultIcon = NODE_TYPE_DEFAULT_ICONS[form.type as NodeType] ?? NODE_TYPE_DEFAULT_ICONS.generic
-                    return <>{createElement(defaultIcon, { size: 13, className: 'text-muted-foreground shrink-0' })}<span className="text-muted-foreground truncate">Default</span></>
+                    return <>{createElement(defaultIcon, { size: 13, className: 'text-muted-foreground shrink-0' })}<span className="text-muted-foreground truncate">{t.defaultIcon}</span></>
                   })()}
                 </span>
                 <ChevronDown size={12} className="text-muted-foreground shrink-0" style={{ transform: iconPickerOpen ? 'rotate(180deg)' : undefined, transition: 'transform 0.15s' }} />
@@ -342,38 +343,38 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
 
             {/* Label */}
             <div className="flex flex-col gap-1.5 col-span-2">
-              <Label className="text-xs text-muted-foreground">Label *</Label>
+              <Label className="text-xs text-muted-foreground">{t.label} *</Label>
               <Input
                 value={form.label ?? ''}
                 onChange={(e) => { set('label', e.target.value); if (labelError) setLabelError(false) }}
-                placeholder="My Server"
+                placeholder={t.labelPlaceholder}
                 className={`bg-secondary text-sm h-8 ${labelError ? 'border-destructive focus-visible:ring-destructive' : 'border-border'} ${modalStyles['modal-radius']}`}
               />
-              {labelError && <p className="text-[11px] text-destructive">Label is required</p>}
+              {labelError && <p className="text-[11px] text-destructive">{t.labelRequired}</p>}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
             {/* Hostname */}
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Hostname</Label>
+              <Label className="text-xs text-muted-foreground">{t.hostname}</Label>
               <Input
                 value={form.hostname ?? ''}
                 onChange={(e) => set('hostname', e.target.value)}
-                placeholder="server.lan"
+                placeholder={t.hostnamePlaceholder}
                 className={`bg-secondary border-border font-mono text-sm h-8 ${modalStyles['modal-radius']}`}
               />
             </div>
 
             {/* IP */}
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">IP Address</Label>
+              <Label className="text-xs text-muted-foreground">{t.ipAddress}</Label>
               <Input
                 value={form.ip ?? ''}
                 onChange={(e) => set('ip', e.target.value)}
-                placeholder="192.168.1.x, 2001:db8::1"
+                placeholder={t.ipPlaceholder}
                 className={`bg-secondary border-border font-mono text-sm h-8 ${modalStyles['modal-radius']}`}
               />
-              <span className="text-[10px] text-muted-foreground/50">comma-separated</span>
+              <span className="text-[10px] text-muted-foreground/50">{t.commaSeparated}</span>
             </div>
             </div>{/* end Hostname/IP subgrid */}
 
@@ -381,14 +382,14 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
             {/* Check method — hidden for zigbee nodes (always none/online) */}
             {!ZIGBEE_TYPES.includes((form.type ?? '') as NodeType) && (
               <div className="flex flex-col gap-1.5">
-                <Label className="text-xs text-muted-foreground">Check Method</Label>
+                <Label className="text-xs text-muted-foreground">{t.checkMethod}</Label>
                 <Select value={form.check_method ?? 'ping'} onValueChange={(v) => set('check_method', v as CheckMethod)}>
-                  <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label="Check method selector">
-                    <SelectValue>{CHECK_METHOD_LABELS[(form.check_method ?? 'ping') as CheckMethod]}</SelectValue>
+                  <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={t.checkMethodSelector}>
+                    <SelectValue>{t.checkMethods[(form.check_method ?? 'ping') as CheckMethod]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent className="bg-secondary border-border">
                     {CHECK_METHODS.map((m) => (
-                      <SelectItem key={m} value={m} className="text-sm">{CHECK_METHOD_LABELS[m]}</SelectItem>
+                      <SelectItem key={m} value={m} className="text-sm">{t.checkMethods[m]}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -400,11 +401,11 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                 method back restores it. */}
             {!ZIGBEE_TYPES.includes((form.type ?? '') as NodeType) && form.check_method !== 'none' && (
               <div className="flex flex-col gap-1.5">
-                <Label className="text-xs text-muted-foreground">Check Target</Label>
+                <Label className="text-xs text-muted-foreground">{t.checkTarget}</Label>
                 <Input
                   value={form.check_target ?? ''}
                   onChange={(e) => set('check_target', e.target.value)}
-                  placeholder="http://..."
+                  placeholder={t.checkTargetPlaceholder}
                   className={`bg-secondary border-border font-mono text-sm h-8 ${modalStyles['modal-radius']}`}
                 />
               </div>
@@ -425,20 +426,20 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
               if (validParents.length === 0) return null
               return (
                 <div className="flex flex-col gap-1.5 col-span-2">
-                  <Label className="text-xs text-muted-foreground">Parent Container</Label>
+                  <Label className="text-xs text-muted-foreground">{t.parentContainer}</Label>
                   <Select
                     value={form.parent_id ?? 'none'}
                     onValueChange={(v) => set('parent_id', v === 'none' ? undefined : v)}
                   >
-                    <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label="Parent container selector">
+                    <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={t.parentSelector}>
                       <SelectValue>
                         {form.parent_id
-                          ? (validParents.find((n) => n.id === form.parent_id)?.label ?? 'None')
-                          : 'None'}
+                          ? (validParents.find((n) => n.id === form.parent_id)?.label ?? t.none)
+                          : t.none}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent className="bg-secondary border-border">
-                      <SelectItem value="none" className="text-sm">None</SelectItem>
+                      <SelectItem value="none" className="text-sm">{t.none}</SelectItem>
                       {validParents.map((n) => (
                         <SelectItem key={n.id} value={n.id} className="text-sm">{n.label}</SelectItem>
                       ))}
@@ -452,16 +453,16 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
             {CONTAINER_MODE_TYPES.includes((form.type ?? 'generic') as NodeType) && (
               <div className="flex items-center justify-between col-span-2 py-1">
                 <div className="flex flex-col gap-0.5">
-                  <Label className="text-xs text-muted-foreground">Container Mode</Label>
+                  <Label className="text-xs text-muted-foreground">{t.containerMode}</Label>
                   <span className="text-[10px] text-muted-foreground/60">
-                    Allow other nodes to nest inside this node
+                    {t.containerModeHint}
                   </span>
                 </div>
 
                 <button
                   type="button"
                   role="switch"
-                  aria-label="Container Mode"
+                  aria-label={t.containerMode}
                   aria-checked={!!form.container_mode}
                   onClick={() => set('container_mode', !form.container_mode)}
                   className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors focus:outline-none ${modalStyles['modal-interactive']}`}
@@ -480,11 +481,11 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                 Furniture draws no device, so it has no inventory row to keep
                 `notes` on; its text lives on the node's own `description`. */}
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">{isFurniture ? 'Description' : 'Notes'}</Label>
+              <Label className="text-xs text-muted-foreground">{isFurniture ? t.description : t.notes}</Label>
               <Textarea
                 value={(isFurniture ? form.description : form.notes) ?? ''}
                 onChange={(e) => set(isFurniture ? 'description' : 'notes', e.target.value)}
-                placeholder={isFurniture ? 'What this is for' : 'Optional notes'}
+                placeholder={isFurniture ? t.descriptionPlaceholder : t.notesPlaceholder}
                 rows={3}
                 className={`bg-secondary border-border text-sm resize-y min-h-16 ${modalStyles['modal-radius']}`}
               />
@@ -493,18 +494,18 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
 
             {/* ── RIGHT column: display ── */}
             <div className="flex flex-col gap-4 min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">Design</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70 pb-1 border-b border-border">{t.design}</div>
             {/* Service visibility */}
             {form.type !== 'groupRect' && form.type !== 'group' && (
               <div className="flex items-start justify-between col-span-2 py-1">
                 <div className="flex flex-col gap-0.5">
-                  <Label className="text-xs text-muted-foreground">Show Services</Label>
-                  <span className="text-[10px] text-muted-foreground/60">Display discovered services on the node card</span>
+                  <Label className="text-xs text-muted-foreground">{t.showServices}</Label>
+                  <span className="text-[10px] text-muted-foreground/60">{t.showServicesHint}</span>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-label="Show Services"
+                  aria-label={t.showServices}
                   aria-checked={showServicesEnabled}
                   onClick={() => set('custom_colors', {
                     ...form.custom_colors,
@@ -524,7 +525,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
             {/* Appearance */}
             <div className="flex flex-col gap-2 col-span-2">
               <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground">Appearance</Label>
+                <Label className="text-xs text-muted-foreground">{t.appearance}</Label>
                 {hasAppearanceOverrides && (
                   <button
                     type="button"
@@ -541,7 +542,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                     })}
                     className="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
                   >
-                    <RotateCcw size={10} /> Reset to defaults
+                    <RotateCcw size={10} /> {t.resetToDefaults}
                   </button>
                 )}
               </div>
@@ -550,14 +551,15 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                   const resolved = resolveNodeColors({ type: form.type ?? 'generic', custom_colors: form.custom_colors })
                   const currentValue = resolved[key]
                   const isCustom = !!form.custom_colors?.[key]
+                  const colorLabel = t.colors[key]
                   return (
                     <div key={key} className="flex flex-col gap-1 items-center">
                       <label
                         className={`relative w-full h-7 rounded-md border cursor-pointer overflow-hidden transition-all ${modalStyles['modal-interactive']}`}
                         style={{ borderColor: isCustom ? currentValue : '#30363d' }}
-                        title={`${key.charAt(0).toUpperCase() + key.slice(1)}: ${currentValue}`}
+                        title={`${colorLabel.charAt(0).toUpperCase() + colorLabel.slice(1)}: ${currentValue}`}
                         tabIndex={0}
-                        aria-label={`Color picker for ${key}`}
+                        aria-label={t.colorPicker(colorLabel)}
                       >
                         <input
                           type="color"
@@ -567,14 +569,14 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                         />
                         <div className="w-full h-full rounded-sm" style={{ background: currentValue }} />
                       </label>
-                      <span className="text-[9px] text-muted-foreground/60 capitalize">{key}</span>
+                      <span className="text-[9px] text-muted-foreground/60 capitalize">{colorLabel}</span>
                     </div>
                   )
                 })}
               </div>
               <div className="min-h-3.5">
                 {!hasAppearanceOverrides && (
-                  <p className="text-[10px] text-muted-foreground/50">Using default colors for {NODE_TYPE_LABELS[form.type ?? 'generic']}. Click a swatch to customize.</p>
+                  <p className="text-[10px] text-muted-foreground/50">{t.defaultColors(nodeTypeLabel((form.type ?? 'generic') as NodeType, locale))}</p>
                 )}
               </div>
               {onEditTypeStyle && form.type !== 'group' && form.type !== 'groupRect' && (
@@ -583,7 +585,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                   onClick={() => onEditTypeStyle((form.type ?? 'generic') as NodeType)}
                   className="flex items-center gap-1 self-start text-[10px] text-primary hover:underline"
                 >
-                  <Palette size={10} /> Edit {NODE_TYPE_LABELS[form.type ?? 'generic']} style for all nodes on the canvas
+                  <Palette size={10} /> {t.editTypeStyle(nodeTypeLabel((form.type ?? 'generic') as NodeType, locale))}
                 </button>
               )}
             </div>
@@ -591,15 +593,15 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
             {/* Connection points per side (not for group containers) */}
             {form.type !== 'groupRect' && form.type !== 'group' && (
               <div className="flex flex-col gap-2.5 col-span-2">
-                <Label className="text-xs text-muted-foreground">Connection Points</Label>
+                <Label className="text-xs text-muted-foreground">{t.connectionPoints}</Label>
                 {/* Spatial cross: each side's stepper sits where that side is. */}
                 <div className="grid grid-cols-[1fr_auto_1fr] items-center justify-items-center gap-x-2 gap-y-2 py-1">
                   <div />
-                  <CPStepper label="Top" side="top" value={sideValue('top')}
+                  <CPStepper label={t.sides.top} side="top" value={sideValue('top')}
                     onChange={(v) => set('top_handles', v)} />
                   <div />
 
-                  <CPStepper label="Left" side="left" value={sideValue('left')}
+                  <CPStepper label={t.sides.left} side="left" value={sideValue('left')}
                     onChange={(v) => set('left_handles', v)} />
                   <div
                     className="flex items-center justify-center rounded-md border text-[9px] uppercase tracking-wide font-medium select-none"
@@ -610,20 +612,20 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                       color: resolvedNodeColors.icon,
                     }}
                   >
-                    node
+                    {t.nodePreview}
                   </div>
-                  <CPStepper label="Right" side="right" value={sideValue('right')}
+                  <CPStepper label={t.sides.right} side="right" value={sideValue('right')}
                     onChange={(v) => set('right_handles', v)} />
 
                   <div />
-                  <CPStepper label="Bottom" side="bottom" value={sideValue('bottom')}
+                  <CPStepper label={t.sides.bottom} side="bottom" value={sideValue('bottom')}
                     onChange={(v) => set('bottom_handles', v)} />
                   <div />
                 </div>
                 <div className="flex items-center justify-between pt-1">
                   <div className="flex flex-col gap-0.5">
-                    <Label className="text-xs text-muted-foreground">Show Port Numbers</Label>
-                    <span className="text-[10px] text-muted-foreground/60">Label each connection point</span>
+                    <Label className="text-xs text-muted-foreground">{t.portNumbers}</Label>
+                    <span className="text-[10px] text-muted-foreground/60">{t.portNumbersHint}</span>
                   </div>
                   <button
                     type="button"
@@ -632,7 +634,7 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
                     onClick={() => set('show_port_numbers', !form.show_port_numbers)}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors focus:outline-none ${modalStyles['modal-interactive']}`}
                     tabIndex={0}
-                    aria-label="Toggle port numbers"
+                    aria-label={t.togglePortNumbers}
                     style={{ background: form.show_port_numbers ? '#ff6e00' : '#30363d' }}
                   >
                     <span
@@ -656,33 +658,33 @@ export function NodeModal({ open, onClose, onSubmit, initial, title = 'Add Node'
 
           <div className="flex justify-between gap-2 pt-1">
             {/* Show delete button only for edit mode (not add) */}
-            {title !== 'Add Node' ? (
+            {isEditing ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                 onClick={() => {
-                  if (window.confirm('Delete this node?')) {
+                  if (window.confirm(t.deleteConfirm)) {
                     onSubmit({ ...form, _delete: true })
                     onClose()
                   }
                 }}
                 style={{ minWidth: 64 }}
               >
-                Delete
+                {t.delete}
               </Button>
             ) : <span />}
             <div className="flex gap-2">
               <Button type="button" variant="ghost" size="sm" className={`cursor-pointer ${modalStyles['modal-cancel-hover']}`} onClick={onClose}>
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 type="submit"
                 size="sm"
                 className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
               >
-                {title === 'Add Node' ? 'Add' : 'Save'}
+                {isEditing ? t.save : t.add}
               </Button>
             </div>
           </div>

@@ -17,9 +17,12 @@ import { Search } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useRackStore } from '../store'
 import { useRackPalette } from '../rackTheme'
+import { useLocale, type Locale } from '@/lib/locale'
+import { rackEditMessages } from '@/i18n/rackEdit'
+import { nodeTypeLabel } from '@/i18n/nodeTypes'
 import type { InventoryDevice } from '@/types'
 
-/** Discovery labels, as the Device Inventory prints them. */
+/** Discovery source keys and their stable English labels. */
 const SOURCE_LABELS: Record<string, string> = {
   arp: 'Network scan',
   proxmox: 'Proxmox',
@@ -29,12 +32,20 @@ const SOURCE_LABELS: Record<string, string> = {
   rack: 'Rack device',
 }
 
-function sourceLabel(source: string | null | undefined): string | null {
+function sourceLabel(source: string | null | undefined, locale: Locale): string | null {
   if (!source) return null
-  return SOURCE_LABELS[source] ?? source
+  const labels = rackEditMessages[locale].sourceLabels
+  if (!(source in labels)) return source
+  return labels[source as keyof typeof labels]
 }
 
-function matches(item: InventoryDevice, query: string): boolean {
+/** Search matches the English and the localised source label alike. */
+function sourceSearchText(source: string | null | undefined, locale: Locale): string | undefined {
+  if (!source) return undefined
+  return `${SOURCE_LABELS[source] ?? source} ${sourceLabel(source, locale) ?? source}`
+}
+
+function matches(item: InventoryDevice, query: string, locale: Locale): boolean {
   if (!query) return true
   const q = query.toLowerCase()
   return [
@@ -44,7 +55,7 @@ function matches(item: InventoryDevice, query: string): boolean {
     item.hostname,
     item.mac,
     item.node?.designName,
-    sourceLabel(item.discoverySource),
+    sourceSearchText(item.discoverySource, locale),
   ].some((v) => v?.toLowerCase().includes(q))
 }
 
@@ -58,6 +69,8 @@ interface Props {
 
 export function DevicePickerModal({ open, value, onPick, onClose }: Props) {
   const palette = useRackPalette()
+  const locale = useLocale()
+  const m = rackEditMessages[locale]
   const inventory = useRackStore((s) => s.inventory)
   const refreshInventory = useRackStore((s) => s.refreshInventory)
   const [query, setQuery] = useState('')
@@ -71,15 +84,15 @@ export function DevicePickerModal({ open, value, onPick, onClose }: Props) {
   // One entry, one mount: a device already on a plate in this design is not on
   // offer, or two plates would follow the same box.
   const visible = useMemo(
-    () => inventory.filter((i) => (!i.racked || i.id === value) && matches(i, query)),
-    [inventory, value, query],
+    () => inventory.filter((i) => (!i.racked || i.id === value) && matches(i, query, locale)),
+    [inventory, value, query, locale],
   )
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="border-border bg-popover text-foreground max-w-[calc(100%-2rem)] sm:max-w-xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">Link to an inventory device</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{m.linkTitle}</DialogTitle>
         </DialogHeader>
 
         <div className="relative">
@@ -89,25 +102,26 @@ export function DevicePickerModal({ open, value, onPick, onClose }: Props) {
           />
           <input
             autoFocus
-            aria-label="Search devices"
+            aria-label={m.searchDevices}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name, IP, hostname or source…"
+            placeholder={m.searchPlaceholder}
             className="w-full rounded border border-border bg-secondary py-1 pl-7 pr-2 text-sm text-foreground outline-none focus:border-primary"
           />
         </div>
 
         {visible.length === 0 && (
           <p className="text-[11px] text-muted-foreground">
-            {inventory.length === 0
-              ? 'The Device Inventory is empty. Run a scan or add a device by hand.'
-              : 'No device matches that search.'}
+            {inventory.length === 0 ? m.inventoryEmpty : m.noMatch}
           </p>
         )}
 
         <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
           {visible.map((item) => {
-            const source = sourceLabel(item.discoverySource)
+            const source = sourceLabel(item.discoverySource, locale)
+            // The type comes from discovery and may be outside the known node
+            // types; `nodeTypeLabel` falls back to the raw string.
+            const type = item.type ? nodeTypeLabel(item.type, locale) : null
             // Where the logical twin is drawn, when discovery found one — the
             // reason two look-alike entries are not the same device.
             const canvas = item.node?.designName ?? null
@@ -128,7 +142,7 @@ export function DevicePickerModal({ open, value, onPick, onClose }: Props) {
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm">{item.label}</span>
                     <span className="truncate text-[11px] text-muted-foreground">
-                      {[item.type, source, canvas].filter(Boolean).join(' · ')}
+                      {[type, source, canvas].filter(Boolean).join(' · ')}
                     </span>
                   </span>
                   {(item.ip || item.mac) && (

@@ -14,6 +14,8 @@ import { Input } from '@/components/ui/input'
 import { PropertyList } from '@/components/common/PropertyList'
 import { CABLE_COLOR_PRESETS, CABLE_COLORS, CABLE_PROPERTY_SUGGESTIONS } from '../rackDefaults'
 import { useRackStore } from '../store'
+import { useLocale } from '@/lib/locale'
+import { cablingMessages } from '@/i18n/cabling'
 import type { CableProperty, CableType, RackDevice } from '@/types'
 
 const TYPE_LABELS: Record<CableType, string> = {
@@ -29,6 +31,8 @@ export function RackCablePanel() {
   const moveCableLabel = useRackStore((s) => s.moveCableLabel)
   const removeCable = useRackStore((s) => s.removeCable)
   const selectCable = useRackStore((s) => s.selectCable)
+  const locale = useLocale()
+  const t = cablingMessages[locale]
 
   const cable = cables.find((c) => c.id === selectedCableId)
   if (!cable) return null
@@ -36,7 +40,7 @@ export function RackCablePanel() {
   const endpoint = (ref: { deviceId: string; portId: string }) => {
     const device: RackDevice | undefined = devices.find((d) => d.id === ref.deviceId)
     return {
-      device: device?.label ?? 'Unknown device',
+      device: device?.label ?? t.unknownDevice,
       port: device?.ports.find((p) => p.id === ref.portId)?.label ?? '—',
     }
   }
@@ -59,10 +63,10 @@ export function RackCablePanel() {
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <span className="flex items-center gap-2 min-w-0 font-semibold text-sm text-foreground">
           <CableIcon size={14} className="shrink-0" style={{ color: cable.color }} />
-          <span className="truncate">{cable.label?.trim() || 'Cable'}</span>
+          <span className="truncate">{cable.label?.trim() || t.cable}</span>
         </span>
         <button
-          aria-label="Close panel"
+          aria-label={t.closePanel}
           onClick={() => selectCable(null)}
           className="text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
@@ -72,14 +76,14 @@ export function RackCablePanel() {
 
       {/* Endpoints */}
       <div className="flex flex-col gap-2 px-4 py-3 border-b border-border">
-        <span className="text-xs text-muted-foreground">Endpoints</span>
+        <span className="text-xs text-muted-foreground">{t.endpoints}</span>
         <EndpointRow side="A" device={from.device} port={from.port} />
         <EndpointRow side="B" device={to.device} port={to.port} />
       </div>
 
       {/* Type */}
       <div className="px-4 py-3 border-b border-border">
-        <span className="text-xs text-muted-foreground">Type</span>
+        <span className="text-xs text-muted-foreground">{t.type}</span>
         <div className="mt-2 flex gap-1.5">
           {(Object.keys(TYPE_LABELS) as CableType[]).map((type) => (
             <button
@@ -91,7 +95,7 @@ export function RackCablePanel() {
                   : 'border-border text-muted-foreground hover:border-muted-foreground'
               }`}
             >
-              {TYPE_LABELS[type]}
+              {t.typeLabels[type]}
             </button>
           ))}
         </div>
@@ -99,12 +103,12 @@ export function RackCablePanel() {
 
       {/* Colour */}
       <div className="px-4 py-3 border-b border-border">
-        <span className="text-xs text-muted-foreground">Colour</span>
+        <span className="text-xs text-muted-foreground">{t.colour}</span>
         <div className="mt-2 flex flex-wrap gap-1">
           {CABLE_COLOR_PRESETS.map((color) => (
             <button
               key={color}
-              aria-label={`Cable colour ${color}`}
+              aria-label={t.cableColour(color)}
               title={color}
               onClick={() => updateCable(cable.id, { color })}
               className={`h-6 w-6 rounded border transition-transform cursor-pointer hover:scale-110 ${
@@ -123,12 +127,12 @@ export function RackCablePanel() {
 
       {/* Label */}
       <div className="px-4 py-3 border-b border-border">
-        <span className="text-xs text-muted-foreground">Label</span>
+        <span className="text-xs text-muted-foreground">{t.label}</span>
         <Input
           value={cable.label ?? ''}
           onChange={(e) => updateCable(cable.id, { label: e.target.value })}
-          aria-label="Cable label"
-          placeholder="e.g. Uplink to core"
+          aria-label={t.cableLabel}
+          placeholder={t.labelPlaceholder}
           className="mt-2 bg-secondary border-border text-xs h-7"
         />
         <label className="mt-2 flex items-center gap-2 cursor-pointer">
@@ -138,7 +142,7 @@ export function RackCablePanel() {
             onChange={(e) => updateCable(cable.id, { labelVisible: e.target.checked })}
             className="accent-primary w-3 h-3"
           />
-          <span className="text-[10px] text-muted-foreground">Show on canvas</span>
+          <span className="text-[10px] text-muted-foreground">{t.showOnCanvas}</span>
         </label>
         {/* Only once the plate was dragged off its run — there is nothing to
             reset otherwise. */}
@@ -149,7 +153,7 @@ export function RackCablePanel() {
             onClick={() => moveCableLabel(cable.id, null)}
             className="mt-2 h-6 px-2 text-[10px] text-muted-foreground hover:text-foreground"
           >
-            <LocateFixed size={12} /> Put the label back on the cable
+            <LocateFixed size={12} /> {t.putLabelBack}
           </Button>
         )}
       </div>
@@ -157,11 +161,11 @@ export function RackCablePanel() {
       <PropertyList
         properties={properties}
         onChange={(next) => updateCable(cable.id, { properties: next })}
-        visibleLabel="Show on canvas"
-        keyPlaceholder="Label (e.g. Length)"
-        valuePlaceholder="Value — optional (e.g. 2 m)"
+        visibleLabel={t.showOnCanvas}
+        keyPlaceholder={t.propertyKeyPlaceholder}
+        valuePlaceholder={t.propertyValuePlaceholder}
         suggestions={CABLE_PROPERTY_SUGGESTIONS}
-        emptyHint="No properties — add a length, a VLAN, whatever this run needs."
+        emptyHint={t.propertyEmptyHint}
       />
 
       <div className="px-4 py-3 border-t border-border mt-auto">
@@ -171,7 +175,7 @@ export function RackCablePanel() {
           onClick={() => removeCable(cable.id)}
           className="w-full h-7 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
         >
-          <Trash2 size={12} className="mr-1.5" /> Unplug cable
+          <Trash2 size={12} className="mr-1.5" /> {t.unplug}
         </Button>
       </div>
     </aside>
@@ -191,6 +195,8 @@ function HexField({ value, fallback, onCommit }: {
   fallback: string
   onCommit: (color: string) => void
 }) {
+  const locale = useLocale()
+  const t = cablingMessages[locale]
   const [draft, setDraft] = useState(value)
 
   // Follow a colour set elsewhere (a swatch, a type change). Adjusted during
@@ -218,7 +224,7 @@ function HexField({ value, fallback, onCommit }: {
         if (e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'Escape') setDraft(value)
       }}
-      aria-label="Cable colour hex"
+      aria-label={t.cableColourHex}
       placeholder="#39d353"
       className="mt-2 bg-secondary border-border text-xs h-7 font-mono"
     />

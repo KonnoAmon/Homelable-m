@@ -14,6 +14,8 @@ import { Faceplate } from './Faceplate'
 import { faceplateGroups } from '../faceplates'
 import { useRackPalette } from '../rackTheme'
 import { RACK_COLUMNS, type FaceplateKind, type FaceplateTemplate, type Port } from '@/types'
+import { useLocale, type Locale } from '@/lib/locale'
+import { rackPortsMessages, faceplateLabel } from '@/i18n/rackPorts'
 
 /** Pixel width of a full-width plate in the preview strip. */
 const PREVIEW_WIDTH = 400
@@ -25,23 +27,26 @@ const PREVIEW_U = 34
  */
 const PREVIEW_MIN = 2 * PREVIEW_U
 
-const WIDTH_LABEL: Record<number, string> = {
-  [RACK_COLUMNS]: 'Full width',
-  [RACK_COLUMNS / 2]: 'Half width',
-  [RACK_COLUMNS / 3]: 'Third width',
-  [RACK_COLUMNS / 4]: 'Quarter width',
-  [RACK_COLUMNS / 6]: 'Sixth width',
-}
-
 /** Ports carry no id in a template — seed stable ones for the preview only. */
 function previewPorts(plate: FaceplateTemplate): Port[] {
   return plate.ports.map((p, i) => ({ ...p, id: `${plate.id}-${i}` }))
 }
 
-function matches(plate: FaceplateTemplate, query: string): boolean {
+function matches(plate: FaceplateTemplate, query: string, locale: Locale): boolean {
   if (!query) return true
   const q = query.toLowerCase()
-  return plate.label.toLowerCase().includes(q) || plate.group.toLowerCase().includes(q)
+  const group = rackPortsMessages[locale].groupLabel(plate.group)
+  const zhGroup = rackPortsMessages['zh-CN'].groupLabel(plate.group)
+  // Accept both the English catalog name and its Chinese display name, whatever
+  // the current locale — a user may type either one in the search field.
+  return (
+    plate.label.toLowerCase().includes(q) ||
+    faceplateLabel(plate, locale).toLowerCase().includes(q) ||
+    faceplateLabel(plate, 'zh-CN').toLowerCase().includes(q) ||
+    plate.group.toLowerCase().includes(q) ||
+    group.toLowerCase().includes(q) ||
+    zhGroup.toLowerCase().includes(q)
+  )
 }
 
 interface TileProps {
@@ -52,12 +57,21 @@ interface TileProps {
 
 function FaceplateTile({ plate, selected, onPick }: TileProps) {
   const palette = useRackPalette()
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
+  const widthLabel: Record<number, string> = {
+    [RACK_COLUMNS]: t.fullWidth,
+    [RACK_COLUMNS / 2]: t.halfWidth,
+    [RACK_COLUMNS / 3]: t.thirdWidth,
+    [RACK_COLUMNS / 4]: t.quarterWidth,
+    [RACK_COLUMNS / 6]: t.sixthWidth,
+  }
   const ports = useMemo(() => previewPorts(plate), [plate])
 
   return (
     <button
       type="button"
-      aria-label={plate.label}
+      aria-label={faceplateLabel(plate, locale)}
       aria-pressed={selected}
       onClick={() => onPick(plate.id)}
       className={`flex cursor-pointer flex-col gap-2 rounded border p-2 text-left transition-colors ${
@@ -79,7 +93,7 @@ function FaceplateTile({ plate, selected, onPick }: TileProps) {
         >
           <Faceplate
             faceplateId={plate.id}
-            label={plate.label}
+            label={faceplateLabel(plate, locale)}
             status="unknown"
             ports={ports}
             width={(PREVIEW_WIDTH * plate.colSpan) / RACK_COLUMNS}
@@ -89,10 +103,10 @@ function FaceplateTile({ plate, selected, onPick }: TileProps) {
         </div>
       </div>
       <div className="flex flex-col gap-0.5">
-        <span className="text-xs text-foreground">{plate.label}</span>
+        <span className="text-xs text-foreground">{faceplateLabel(plate, locale)}</span>
         <span className="font-mono text-[10px] text-muted-foreground">
-          {plate.uHeight}U · {WIDTH_LABEL[plate.colSpan] ?? `${plate.colSpan}/${RACK_COLUMNS}`} ·{' '}
-          {plate.ports.length} port{plate.ports.length === 1 ? '' : 's'}
+          {plate.uHeight}U · {widthLabel[plate.colSpan] ?? `${plate.colSpan}/${RACK_COLUMNS}`} ·{' '}
+          {t.portCount(plate.ports.length)}
         </span>
       </div>
     </button>
@@ -111,16 +125,18 @@ interface Props {
 
 export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
   const [query, setQuery] = useState('')
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
 
   const groups = useMemo(
     () =>
       faceplateGroups()
         .map(({ group, items }) => ({
           group,
-          items: items.filter((p) => (!kind || p.kind === kind) && matches(p, query)),
+          items: items.filter((p) => (!kind || p.kind === kind) && matches(p, query, locale)),
         }))
         .filter((g) => g.items.length > 0),
-    [kind, query],
+    [kind, query, locale],
   )
 
   return (
@@ -129,7 +145,7 @@ export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
           plain `max-w-*` here — the override has to carry the same prefix. */}
       <DialogContent className="w-[96vw] max-w-[96vw] sm:max-w-[1440px] border-border bg-popover text-foreground max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">Choose a faceplate</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{t.chooseFaceplate}</DialogTitle>
         </DialogHeader>
 
         <div className="relative">
@@ -139,10 +155,10 @@ export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
           />
           <input
             autoFocus
-            aria-label="Search faceplates"
+            aria-label={t.searchFaceplates}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name or category…"
+            placeholder={t.searchPlaceholder}
             className="w-full rounded border border-border bg-secondary py-1 pl-7 pr-2 text-sm text-foreground outline-none focus:border-primary"
           />
         </div>
@@ -151,7 +167,7 @@ export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
           {groups.map(({ group, items }) => (
             <section key={group} className="flex flex-col gap-2">
               <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                {group}
+                {t.groupLabel(group)}
               </h3>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((plate) => (
@@ -170,7 +186,7 @@ export function FaceplatePicker({ open, value, kind, onPick, onClose }: Props) {
           ))}
           {groups.length === 0 && (
             <p className="py-6 text-center text-xs text-muted-foreground">
-              No faceplate matches “{query}”.
+              {t.noFaceplateMatches(query)}
             </p>
           )}
         </div>

@@ -12,6 +12,8 @@ import {
 import type { EdgeData, EdgeLineStyle, EdgeType, Waypoint } from '@/types'
 import { useThemeStore } from '@/stores/themeStore'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import { THEMES } from '@/utils/themes'
 import { MARKER_GEOMETRY, normalizeMarker, type NonNoneMarkerShape } from '@/utils/edgeMarkers'
 import { clampWidthMult, dashArrayFor } from '@/utils/edgeLineStyle'
@@ -55,6 +57,8 @@ interface WaypointHandleProps {
 }
 
 function WaypointHandle({ edgeId, index, waypoint, waypoints, color, pathStyle, prevPoint, nextPoint }: WaypointHandleProps) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const { screenToFlowPosition } = useReactFlow()
   const updateEdge = useCanvasStore((s) => s.updateEdge)
 
@@ -103,7 +107,7 @@ function WaypointHandle({ edgeId, index, waypoint, waypoints, color, pathStyle, 
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onDoubleClick={handleDoubleClick}
-      title="Drag to move · Double-click to remove"
+      title={t.dragToMove}
     />
   )
 }
@@ -122,6 +126,8 @@ interface AddWaypointHandleProps {
 }
 
 function AddWaypointHandle({ edgeId, insertIndex, x, y, waypoints, color, pathStyle, prevPoint }: AddWaypointHandleProps) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const updateEdge = useCanvasStore((s) => s.updateEdge)
 
   const handleClick = useCallback((e: React.MouseEvent) => {
@@ -154,7 +160,7 @@ function AddWaypointHandle({ edgeId, insertIndex, x, y, waypoints, color, pathSt
         zIndex: 9,
         opacity: 0.7,
       }}
-      title="Click to add waypoint"
+      title={t.addWaypoint}
     >
       +
     </div>
@@ -224,6 +230,8 @@ interface EndpointDotProps {
  * endpoint coords sit at the outer edge of the handle box, not its center.
  */
 function EndpointDot({ edgeId, role, x, y, position, color, source, target, sourceHandle, targetHandle, onDrag }: EndpointDotProps) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const reconnectEdge = useCanvasStore((s) => s.reconnectEdge)
   const { screenToFlowPosition } = useReactFlow()
 
@@ -283,7 +291,7 @@ function EndpointDot({ edgeId, role, x, y, position, color, source, target, sour
         zIndex: 1000,
         touchAction: 'none',
       }}
-      title="Drag to reconnect"
+      title={t.dragToReconnect}
     />
   )
 }

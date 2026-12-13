@@ -16,10 +16,12 @@ import { BookOpen, Search, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useLocale } from '@/lib/locale'
+import { entryMessages } from '@/i18n/entry'
 import { isOverdue } from '../frontmatter'
 import { usePublicDocsStore, type PublicGroupBy } from '../publicStore'
 import { buildLibraryTree, buildLinkedDocTree, filterGroups, filterTree } from '../tree'
-import { GROUP_BY_LABELS, type TreeLeaf } from '../types'
+import type { TreeLeaf } from '../types'
 import { DocTreeGroups, DocTreeItem } from './DocTree'
 import { DocViewer } from './DocViewer'
 
@@ -53,6 +55,8 @@ function Centered({ title, detail }: { title: string; detail?: string }) {
 }
 
 export default function PublicDocs() {
+  const locale = useLocale()
+  const t = entryMessages[locale]
   const {
     docs,
     loaded,
@@ -81,13 +85,13 @@ export default function PublicDocs() {
   useEffect(() => {
     // Nothing here should ever be indexed: it is somebody's homelab, published
     // to whoever holds one link.
-    document.title = 'Documentation'
+    document.title = t.documentationTitle
     const meta = document.createElement('meta')
     meta.name = 'robots'
     meta.content = 'noindex, nofollow'
     document.head.appendChild(meta)
     return () => meta.remove()
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (STANDALONE || !boot.key) return
@@ -133,21 +137,21 @@ export default function PublicDocs() {
   if (STANDALONE) {
     return (
       <Centered
-        title="Documentation needs the backend"
-        detail="This build runs without one, so there is nothing to share."
+        title={t.docsStandaloneTitle}
+        detail={t.docsStandaloneDetail}
       />
     )
   }
   if (!boot.key) {
     return (
       <Centered
-        title="This link is missing its key"
-        detail="A documentation link looks like /documentation?key=…"
+        title={t.docsMissingKeyTitle}
+        detail={t.docsMissingKeyDetail}
       />
     )
   }
   if (error) return <Centered title={error} />
-  if (loading || !loaded) return <Centered title="Loading…" />
+  if (loading || !loaded) return <Centered title={t.docsLoading} />
 
   return (
     <div className="flex h-screen min-h-0 bg-background text-foreground">
@@ -157,12 +161,12 @@ export default function PublicDocs() {
           <Input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter documents"
-            aria-label="Filter documents"
+            placeholder={t.filterDocuments}
+            aria-label={t.filterDocuments}
             className="h-6 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0"
           />
           {filter && (
-            <Button size="icon-xs" variant="ghost" aria-label="Clear filter" onClick={() => setFilter('')}>
+            <Button size="icon-xs" variant="ghost" aria-label={t.clearFilter} onClick={() => setFilter('')}>
               <X />
             </Button>
           )}
@@ -173,7 +177,7 @@ export default function PublicDocs() {
             htmlFor="public-docs-group-by"
             className="text-[10px] uppercase tracking-wide text-muted-foreground/70"
           >
-            Group by
+            {t.groupBy}
           </label>
           <select
             id="public-docs-group-by"
@@ -183,7 +187,7 @@ export default function PublicDocs() {
           >
             {GROUP_OPTIONS.map((option) => (
               <option key={option} value={option}>
-                {GROUP_BY_LABELS[option]}
+                {t.groupByOptionLabels[option]}
               </option>
             ))}
           </select>
@@ -191,10 +195,10 @@ export default function PublicDocs() {
 
         <div className="min-h-0 flex-1 overflow-y-auto py-1">
           <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50">
-            Library
+            {t.library}
           </p>
           {libraryItems.length === 0 ? (
-            <p className="px-3 py-1 text-xs text-muted-foreground/60">Nothing filed here.</p>
+            <p className="px-3 py-1 text-xs text-muted-foreground/60">{t.nothingFiled}</p>
           ) : (
             libraryItems.map((leaf) => (
               <DocTreeItem
@@ -211,7 +215,7 @@ export default function PublicDocs() {
           )}
 
           <p className="mt-3 px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50">
-            Devices &amp; canvases
+            {t.devicesAndCanvases}
           </p>
           <DocTreeGroups
             groups={linkedGroups}
@@ -224,7 +228,7 @@ export default function PublicDocs() {
         </div>
 
         <p className="border-t border-border px-3 py-2 text-[10px] text-muted-foreground/60">
-          Read-only
+          {t.readOnly}
         </p>
       </aside>
 
@@ -260,8 +264,8 @@ export default function PublicDocs() {
           />
         ) : (
           <Centered
-            title={docs.length === 0 ? 'Nothing is documented yet' : 'Pick a document'}
-            detail={docs.length === 0 ? undefined : 'Everything here is read-only.'}
+            title={docs.length === 0 ? t.nothingDocumented : t.pickDocument}
+            detail={docs.length === 0 ? undefined : t.everythingReadOnly}
           />
         )}
       </div>

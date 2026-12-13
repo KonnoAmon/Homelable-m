@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { gitSyncApi, type GitSyncResult, type GitSyncStatus } from '@/api/client'
+import { getLocale } from '@/lib/locale'
+import { preferencesMessages } from '@/i18n/preferences'
 
 /**
  * Git sync — push the documentation and every diagram to the repository set in
@@ -28,7 +30,7 @@ interface GitSyncState {
 
 function errorDetail(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  return typeof detail === 'string' ? detail : 'Git sync failed'
+  return typeof detail === 'string' ? detail : preferencesMessages[getLocale()].gitSyncFailed
 }
 
 function shortSha(commit: string | null): string {
@@ -54,15 +56,12 @@ export const useGitSyncStore = create<GitSyncState>()((set, get) => ({
     set({ syncing: true })
     try {
       const { data } = await gitSyncApi.sync()
-      const note = opts.unsaved
-        ? ` Unsaved changes on this ${opts.subject ?? 'canvas'} were not included — save, then sync again.`
-        : ''
+      const t = preferencesMessages[getLocale()]
+      const note = opts.unsaved ? t.unsavedNote(opts.subject ?? 'canvas') : ''
       if (data.status === 'unchanged') {
-        toast.info(`Git is already up to date.${note}`)
+        toast.info(`${t.gitAlreadyUpToDate}${note}`)
       } else {
-        toast.success(
-          `Pushed ${data.documents} document(s) and ${data.diagrams} diagram(s) — ${shortSha(data.commit)}.${note}`,
-        )
+        toast.success(`${t.gitPushed(data.documents, data.diagrams, shortSha(data.commit))}${note}`)
       }
       return data
     } catch (error) {

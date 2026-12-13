@@ -11,12 +11,14 @@ import { EDGE_TYPE_LABELS, type EdgeData, type EdgeLineStyle, type EdgePathStyle
 import { EDGE_DEFAULT_COLORS } from '@/utils/edgeColors'
 import { normalizeMarker } from '@/utils/edgeMarkers'
 import {
-  EDGE_LINE_STYLES, EDGE_LINE_STYLE_LABELS, EDGE_TYPE_BASE_WIDTH, EDGE_TYPE_DEFAULT_LINE,
+  EDGE_LINE_STYLES, EDGE_TYPE_BASE_WIDTH, EDGE_TYPE_DEFAULT_LINE,
   clampWidthMult, dashArrayFor,
 } from '@/utils/edgeLineStyle'
 import { MarkerShapePicker } from './MarkerShapePicker'
+import { useLocale } from '@/lib/locale'
+import { linkMessages } from '@/i18n/link'
 
-const EDGE_TYPES = Object.entries(EDGE_TYPE_LABELS) as [EdgeType, string][]
+const EDGE_TYPES = Object.keys(EDGE_TYPE_LABELS) as EdgeType[]
 
 type AnimMode = 'none' | 'basic' | 'snake' | 'flow'
 
@@ -37,7 +39,10 @@ interface EdgeModalProps {
   title?: string
 }
 
-export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints, initial, title = 'Connect Nodes' }: EdgeModalProps) {
+export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints, initial, title }: EdgeModalProps) {
+  const locale = useLocale()
+  const t = linkMessages[locale]
+  const dialogTitle = title ?? (initial || onDelete ? t.editLink : t.connectNodes)
   const [type, setType] = useState<EdgeType>(initial?.type ?? 'ethernet')
   const [label, setLabel] = useState(initial?.label ?? '')
   const [vlanId, setVlanId] = useState(initial?.vlan_id?.toString() ?? '')
@@ -80,19 +85,19 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-popover border-border text-foreground max-w-xs">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 mt-2">
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Link Type</Label>
+            <Label className="text-xs text-muted-foreground">{t.linkType}</Label>
             <Select value={type} onValueChange={(v) => setType(v as EdgeType)}>
-              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label="Edge type selector">
-                <SelectValue>{EDGE_TYPE_LABELS[type]}</SelectValue>
+              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={t.edgeTypeSelector}>
+                <SelectValue>{t.edgeTypes[type]}</SelectValue>
               </SelectTrigger>
               <SelectContent className="bg-secondary border-border">
-                {EDGE_TYPES.map(([value, label]) => (
-                  <SelectItem key={value} value={value} className="text-sm">{label}</SelectItem>
+                {EDGE_TYPES.map((value) => (
+                  <SelectItem key={value} value={value} className="text-sm">{t.edgeTypes[value]}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -100,32 +105,32 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
 
           {type === 'vlan' && (
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">VLAN ID</Label>
+              <Label className="text-xs text-muted-foreground">{t.vlanId}</Label>
               <Input
                 type="number"
                 min={1}
                 max={4094}
                 value={vlanId}
                 onChange={(e) => setVlanId(e.target.value)}
-                placeholder="e.g. 20"
+                placeholder={t.vlanPlaceholder}
                 className={`bg-secondary border-border font-mono text-sm h-8 ${modalStyles['modal-radius']}`}
               />
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Label <span className="text-muted-foreground/50">(optional, multi-line)</span></Label>
+            <Label className="text-xs text-muted-foreground">{t.label}<span className="text-muted-foreground/50">{t.labelOptional}</span></Label>
             <Textarea
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder={'e.g. 1G, trunk...\nsecond line'}
+              placeholder={t.labelPlaceholder}
               rows={2}
               className={`bg-secondary border-border text-sm min-h-16 resize-none ${modalStyles['modal-radius']}`}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Path Style</Label>
+            <Label className="text-xs text-muted-foreground">{t.pathStyle}</Label>
             <div className={`flex rounded-md overflow-hidden border border-border ${modalStyles['modal-interactive']}`}> 
               {(['bezier', 'smooth'] as EdgePathStyle[]).map((style) => (
                 <button
@@ -134,14 +139,14 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
                   onClick={() => setPathStyle(style)}
                   className="flex-1 py-1 text-xs capitalize transition-colors cursor-pointer"
                   tabIndex={0}
-                  aria-label={`Path style ${style}`}
+                  aria-label={t.pathStyleAria(style)}
                   style={{
                     background: pathStyle === style ? '#00d4ff22' : '#21262d',
                     color: pathStyle === style ? '#00d4ff' : '#8b949e',
                     borderRight: style === 'bezier' ? '1px solid #30363d' : undefined,
                   }}
                 >
-                  {style === 'bezier' ? 'Bezier' : 'Smooth step'}
+                  {style === 'bezier' ? t.pathStyles.bezier : t.pathStyles.smooth}
                 </button>
               ))}
             </div>
@@ -149,7 +154,7 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Line Style</Label>
+              <Label className="text-xs text-muted-foreground">{t.lineStyle}</Label>
               <svg width={56} height={12} aria-hidden>
                 <line
                   x1={2}
@@ -171,14 +176,14 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
                   onClick={() => setLineStyle(ls)}
                   className="flex-1 py-1 text-xs transition-colors cursor-pointer"
                   tabIndex={0}
-                  aria-label={`Line style ${ls}`}
+                  aria-label={t.lineStyleAria(ls)}
                   style={{
                     background: effectiveLineStyle === ls ? '#00d4ff22' : '#21262d',
                     color: effectiveLineStyle === ls ? '#00d4ff' : '#8b949e',
                     borderRight: i < EDGE_LINE_STYLES.length - 1 ? '1px solid #30363d' : undefined,
                   }}
                 >
-                  {EDGE_LINE_STYLE_LABELS[ls]}
+                  {t.lineStyles[ls]}
                 </button>
               ))}
             </div>
@@ -186,7 +191,7 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Line Width</Label>
+              <Label className="text-xs text-muted-foreground">{t.lineWidth}</Label>
               <span className="text-xs text-muted-foreground">{widthMult}×</span>
             </div>
             <input
@@ -196,13 +201,13 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
               step={1}
               value={widthMult}
               onChange={(e) => setWidthMult(clampWidthMult(parseInt(e.target.value, 10)))}
-              aria-label="Line width multiplier"
+              aria-label={t.lineWidthAria}
               className="w-full h-1 accent-primary"
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Animation</Label>
+            <Label className="text-xs text-muted-foreground">{t.animation}</Label>
             <div className={`flex rounded-md overflow-hidden border border-border ${modalStyles['modal-interactive']}`}> 
               {(['none', 'basic', 'snake', 'flow'] as AnimMode[]).map((mode, i) => (
                 <button
@@ -211,37 +216,37 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
                   onClick={() => setAnimation(mode)}
                   className="flex-1 py-1 text-xs capitalize transition-colors cursor-pointer"
                   tabIndex={0}
-                  aria-label={`Animation mode ${mode}`}
+                  aria-label={t.animationAria(mode)}
                   style={{
                     background: animation === mode ? '#00d4ff22' : '#21262d',
                     color: animation === mode ? '#00d4ff' : '#8b949e',
                     borderRight: i < 3 ? '1px solid #30363d' : undefined,
                   }}
                 >
-                  {mode === 'none' ? 'None' : mode === 'basic' ? 'Basic' : mode === 'snake' ? 'Snake' : 'Flow'}
+                  {t.animModes[mode]}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Endpoints</Label>
+            <Label className="text-xs text-muted-foreground">{t.endpoints}</Label>
             <div className="flex flex-col gap-1.5">
-              <MarkerShapePicker label="Start" value={markerStart} onChange={setMarkerStart} />
-              <MarkerShapePicker label="End" value={markerEnd} onChange={setMarkerEnd} />
+              <MarkerShapePicker label={t.start} value={markerStart} onChange={setMarkerStart} />
+              <MarkerShapePicker label={t.end} value={markerEnd} onChange={setMarkerEnd} />
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs text-muted-foreground">Color</Label>
+              <Label className="text-xs text-muted-foreground">{t.color}</Label>
               {customColor && (
                 <button
                   type="button"
                   onClick={() => setCustomColor(undefined)}
                   className="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
                 >
-                  <RotateCcw size={10} /> Reset
+                  <RotateCcw size={10} /> {t.reset}
                 </button>
               )}
             </div>
@@ -249,7 +254,7 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
               className={`relative flex items-center gap-2.5 px-2.5 h-8 rounded-md border cursor-pointer ${modalStyles['modal-interactive']}`}
               style={{ borderColor: customColor ? effectiveColor : '#30363d', background: '#21262d' }}
               tabIndex={0}
-              aria-label="Edge color picker"
+              aria-label={t.colorPickerAria}
             >
               <input
                 type="color"
@@ -261,7 +266,7 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
               <span className="font-mono text-xs" style={{ color: customColor ? effectiveColor : '#8b949e' }}>
                 {effectiveColor}
               </span>
-              {!customColor && <span className="text-[10px] text-muted-foreground/50 ml-auto">default</span>}
+              {!customColor && <span className="text-[10px] text-muted-foreground/50 ml-auto">{t.colorDefault}</span>}
             </label>
           </div>
 
@@ -270,13 +275,13 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
               overwritten by the next import — `EdgeUpdate` omits it too. */}
           {initial?.lqi != null && (
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Link Quality (LQI)</Label>
+              <Label className="text-xs text-muted-foreground">{t.linkQuality}</Label>
               <div
                 className="flex items-center gap-2 px-2.5 h-8 rounded-md border"
                 style={{ borderColor: '#30363d', background: '#21262d' }}
               >
                 <span className="font-mono text-xs" style={{ color: '#8b949e' }}>{initial.lqi}</span>
-                <span className="text-[10px] text-muted-foreground/50 ml-auto">measured</span>
+                <span className="text-[10px] text-muted-foreground/50 ml-auto">{t.measured}</span>
               </div>
             </div>
           )}
@@ -287,20 +292,20 @@ export function EdgeModal({ open, onClose, onSubmit, onDelete, onClearWaypoints,
               onClick={() => { onClearWaypoints(); onClose() }}
               className="text-[10px] text-muted-foreground hover:text-warning transition-colors text-left"
             >
-              Clear path ({initial.waypoints.length} point{initial.waypoints.length !== 1 ? 's' : ''})
+              {t.clearPath(initial.waypoints.length)}
             </button>
           )}
 
           <div className="flex justify-between gap-2 pt-1">
             {onDelete ? (
               <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer" onClick={handleDelete}>
-                Delete
+                {t.delete}
               </Button>
             ) : <span />}
             <div className="flex gap-2">
-              <Button type="button" variant="ghost" size="sm" className="cursor-pointer" onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="ghost" size="sm" className="cursor-pointer" onClick={onClose}>{t.cancel}</Button>
               <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">
-                {onDelete ? 'Save' : 'Connect'}
+                {onDelete ? t.save : t.connect}
               </Button>
             </div>
           </div>

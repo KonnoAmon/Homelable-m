@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { Search } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import { documentsApi, scanApi } from '@/api/client'
 import type { DocSearchHit } from '@/documentation/types'
 import type { InventoryEntry } from '@/components/modals/InventoryDeviceModal'
@@ -20,6 +22,8 @@ interface SearchModalProps {
 }
 
 export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: SearchModalProps) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const [query, setQuery] = useState('')
   const [inventoryDevices, setInventoryEntrys] = useState<InventoryEntry[]>([])
   // Kept with the query it answered, so a stale answer is never shown against a
@@ -115,7 +119,7 @@ export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: 
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search nodes, devices and documents…"
+            placeholder={t.searchModalPlaceholder}
             className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
             onKeyDown={(e) => {
               if (e.key === 'Escape') { onClose(); setQuery('') }
@@ -156,7 +160,7 @@ export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: 
                   className="flex items-center gap-3 px-4 py-2 hover:bg-secondary cursor-pointer"
                   onClick={() => handleSelectInventoryDevice(device.id)}
                 >
-                  <span className="text-xs font-mono text-warning w-16 shrink-0">pending</span>
+                  <span className="text-xs font-mono text-warning w-16 shrink-0">{t.pending}</span>
                   <span className="text-sm text-foreground font-medium flex-1 truncate font-mono">{device.hostname ?? device.ip}</span>
                   <span className="text-xs font-mono text-muted-foreground shrink-0">{serviceName ?? device.ip}</span>
                 </li>
@@ -174,7 +178,7 @@ export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: 
                 onClick={() => handleSelectDocument(hit.doc_id)}
               >
                 <span className="text-xs font-mono text-[#a855f7] w-16 shrink-0">
-                  {hit.kind === 'device' ? 'doc·dev' : 'doc'}
+                  {hit.kind === 'device' ? t.docDevice : t.doc}
                 </span>
                 <span className="text-sm text-foreground font-medium flex-1 truncate">{hit.title}</span>
                 {/* The snippet is the line the match sits on; it is the only
@@ -190,12 +194,12 @@ export function SearchModal({ open, onClose, onOpenInventory, onOpenDocument }: 
         )}
 
         {q.length > 0 && totalResults === 0 && (
-          <p className="px-4 py-3 text-sm text-muted-foreground">No results match "{query}"</p>
+          <p className="px-4 py-3 text-sm text-muted-foreground">{t.noResultsMatch(query)}</p>
         )}
 
         {q.length === 0 && (
           <p className="px-4 py-3 text-xs text-muted-foreground">
-            Type to search nodes, pending devices{onOpenDocument && !STANDALONE ? ' and documents' : ''}…
+            {t.searchHint(Boolean(onOpenDocument) && !STANDALONE)}
           </p>
         )}
       </div>

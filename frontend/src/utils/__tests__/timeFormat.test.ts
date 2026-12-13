@@ -50,4 +50,8 @@ describe('formatRelative', () => {
   it('handles suffix-less (naive UTC) input', () => {
     expect(formatRelative('2026-06-27 11:45:00', now)).toBe('15m ago')
   })
+
+  it('formats relative time in Chinese', () => {
+    expect(formatRelative('2026-06-27T11:55:00Z', now, 'zh-CN')).toBe('5 分钟前')
+  })
 })

@@ -9,6 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useLocale } from '@/lib/locale'
+import { docEditorMessages } from '@/i18n/docEditor'
 
 interface Props {
   open: boolean
@@ -26,27 +28,28 @@ interface Props {
  * one — setting the first homepage takes nothing away, so it needs no question.
  */
 export function SetHomepageModal({ open, title, currentTitle, busy, onCancel, onConfirm }: Props) {
+  const locale = useLocale()
+  const t = docEditorMessages[locale].setHomepage
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onCancel()}>
       <DialogContent className="max-w-md border-border bg-popover">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-foreground">
             <House size={16} className="text-primary" />
-            Make “{title}” the homepage?
+            {t.title(title)}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            “{currentTitle}” is the homepage now. It stays in the Library, but Documentation will
-            open on “{title}” instead.
+            {t.description(currentTitle, title)}
           </DialogDescription>
         </DialogHeader>
 
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button onClick={onConfirm} disabled={busy} className="gap-1.5">
             <House size={13} />
-            {busy ? 'Setting…' : 'Set as homepage'}
+            {busy ? t.setting : t.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

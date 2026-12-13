@@ -13,6 +13,9 @@
  */
 import { useRackPalette } from '../rackTheme'
 import { SectionHeader } from './SectionHeader'
+import { useLocale, type Locale } from '@/lib/locale'
+import { rackEditMessages } from '@/i18n/rackEdit'
+import { nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
 import type { DeviceStatus, InventoryDevice } from '@/types'
 
 interface Row {
@@ -31,10 +34,12 @@ function firstOf(...values: (string | null | undefined)[]): string | null {
 }
 
 /** Absolute local time — a rack is read at a glance, "3 days ago" hides the date. */
-function formatSeen(iso: string | null | undefined): string | null {
+function formatSeen(iso: string | null | undefined, locale: Locale): string | null {
   if (!iso) return null
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString()
+  return Number.isNaN(date.getTime())
+    ? null
+    : date.toLocaleString(locale === 'zh-CN' ? 'zh-CN' : 'en-US')
 }
 
 function serviceLabel(service: { port: number | null; name: string | null }): string {
@@ -59,6 +64,8 @@ export function LinkedDevicePanel({
   onLink?: () => void
 }) {
   const palette = useRackPalette()
+  const locale = useLocale()
+  const m = rackEditMessages[locale]
   if (!entry) return null
 
   const node = entry.node ?? null
@@ -67,15 +74,21 @@ export function LinkedDevicePanel({
     if (value) rows.push({ label, value, mono })
   }
 
-  push('Name', firstOf(node?.label, entry.label))
-  push('Type', firstOf(node?.type, entry.type))
-  push('Hostname', firstOf(node?.hostname, entry.hostname))
-  push('IP', firstOf(node?.ip, entry.ip), true)
-  push('MAC', firstOf(node?.mac, entry.mac), true)
-  push('OS', firstOf(node?.os, entry.os))
-  push('Check', firstOf(node?.checkMethod))
-  push('Canvas', firstOf(node?.designName))
-  push('Last seen', formatSeen(node?.lastSeen))
+  push(m.name, firstOf(node?.label, entry.label))
+  push(
+    m.type,
+    firstOf(
+      node?.type ? nodeTypeLabel(node.type, locale) : null,
+      entry.type ? nodeTypeLabel(entry.type, locale) : null,
+    ),
+  )
+  push(m.hostname, firstOf(node?.hostname, entry.hostname))
+  push(m.ip, firstOf(node?.ip, entry.ip), true)
+  push(m.mac, firstOf(node?.mac, entry.mac), true)
+  push(m.os, firstOf(node?.os, entry.os))
+  push(m.check, firstOf(node?.checkMethod))
+  push(m.canvas, firstOf(node?.designName))
+  push(m.lastSeen, formatSeen(node?.lastSeen, locale))
 
   const services = entry.services ?? []
 
@@ -90,23 +103,21 @@ export function LinkedDevicePanel({
             className="inline-block h-2 w-2 rounded-full"
             style={{ backgroundColor: palette.status[status] }}
           />
-          {status}
+          {nodeStatusLabel(status, locale)}
         </span>
       }
     >
-      Linked device
+      {m.linkedDevice}
     </SectionHeader>
   )
 
   return (
-    <div aria-label="Linked device" className="flex flex-col gap-2">
+    <div aria-label={m.linkedDevice} className="flex flex-col gap-2">
       {header}
 
       <section className="flex flex-1 flex-col rounded border border-border bg-background p-2.5">
       {rows.length === 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          Nothing known about this device yet.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{m.nothingKnown}</p>
       )}
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -122,7 +133,7 @@ export function LinkedDevicePanel({
 
       {services.length > 0 && (
         <div className="mt-2 flex flex-col gap-1">
-          <span className="text-[11px] text-muted-foreground">Services</span>
+          <span className="text-[11px] text-muted-foreground">{m.services}</span>
           <ul className="flex flex-wrap gap-1">
             {services.map((service) => (
               <li
@@ -140,7 +151,7 @@ export function LinkedDevicePanel({
           part of the reading: no canvas node means `auto` status resolves to
           `unknown` and no link can be imported. */}
       {!node && (
-        <p className="mt-2 text-[11px] text-muted-foreground">Not on a logical canvas.</p>
+        <p className="mt-2 text-[11px] text-muted-foreground">{m.notOnCanvas}</p>
       )}
 
       {/* The device behind a plate is a choice — a placeholder created from the
@@ -152,7 +163,7 @@ export function LinkedDevicePanel({
           onClick={onLink}
           className="mt-2 cursor-pointer text-[11px] text-primary hover:underline"
         >
-          Link to another device…
+          {m.linkAnother}
         </button>
       )}
       </section>

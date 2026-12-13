@@ -2,7 +2,7 @@ import type { Node } from '@xyflow/react'
 
 import type { Design, InventoryEntry, NodeData } from '@/types'
 import { subnetOf } from '@/utils/subnet'
-import type { DocState, DocumentSummary, GroupBy, TreeGroup, TreeLeaf } from './types'
+import type { DocState, DocumentSummary, GroupBy, TreeGroup, TreeGroupLabelKind, TreeLeaf } from './types'
 
 /**
  * The Devices tree, pivoted.
@@ -187,6 +187,47 @@ export function bucketsFor(
   }
 }
 
+/**
+ * Whether a bucket's heading came from the app's own fallback rather than from
+ * user data. Returning undefined keeps a real zone, group, rack, vendor or tag
+ * untouched even when its name happens to read like one of the fallbacks.
+ */
+function generatedLabelKind(
+  groupBy: GroupBy,
+  label: string,
+  device: InventoryEntry,
+  facts: NodeFacts | undefined,
+  doc: DocumentSummary | undefined,
+  context: DeviceContext,
+): TreeGroupLabelKind | undefined {
+  switch (groupBy) {
+    case 'zone':
+      return facts?.zone ? undefined : 'unzoned'
+    case 'group':
+      return facts?.group ? undefined : 'ungrouped'
+    case 'type':
+      return device.type || device.suggested_type ? 'nodeType' : 'untyped'
+    case 'physicality':
+      return 'physicality'
+    case 'subnet':
+      return label === UNGROUPED ? 'ungrouped' : undefined
+    case 'canvas':
+      return facts?.canvas ? undefined : 'notOnCanvas'
+    case 'rack':
+      return context.racksByDevice?.[device.id] ? undefined : 'notRacked'
+    case 'vendor':
+      return device.vendor ? undefined : 'unknownVendor'
+    case 'source':
+      return label === UNGROUPED ? 'ungrouped' : undefined
+    case 'status':
+      return 'nodeStatus'
+    case 'tag':
+      return doc?.tags?.length ? undefined : 'untagged'
+    case 'flat':
+      return 'allDevices'
+  }
+}
+
 /** What the badge next to a device says. */
 export function docState(
   doc: DocumentSummary | undefined,
@@ -230,8 +271,10 @@ export function buildDeviceTree(options: DeviceTreeOptions): TreeGroup[] {
   const facts = nodeFactsByDevice(context)
 
   const groups = new Map<string, TreeLeaf[]>()
+  const kinds = new Map<string, TreeGroupLabelKind | null>()
   for (const device of devices) {
     const doc = docByDevice.get(device.id)
+    const factsForDevice = facts[device.id]
     const leaf: TreeLeaf = {
       id: doc?.id ?? `device:${device.id}`,
       // Once a device is documented the row is that document, so it carries the
@@ -247,10 +290,17 @@ export function buildDeviceTree(options: DeviceTreeOptions): TreeGroup[] {
       }),
       icon: doc?.icon,
     }
-    for (const bucket of bucketsFor(device, groupBy, facts[device.id], doc, context)) {
+    for (const bucket of bucketsFor(device, groupBy, factsForDevice, doc, context)) {
       const items = groups.get(bucket) ?? []
       items.push(leaf)
       groups.set(bucket, items)
+      const kind = generatedLabelKind(groupBy, bucket, device, factsForDevice, doc, context)
+      if (kind) {
+        if (!kinds.has(bucket)) kinds.set(bucket, kind)
+      } else {
+        // A user's own name that shares a fallback's text keeps that name.
+        kinds.set(bucket, null)
+      }
     }
   }
 
@@ -258,6 +308,7 @@ export function buildDeviceTree(options: DeviceTreeOptions): TreeGroup[] {
     .map(([label, items]) => ({
       key: `${groupBy}:${label}`,
       label,
+      labelKind: kinds.get(label) ?? undefined,
       items: items.sort((a, b) => collator.compare(a.label, b.label)),
     }))
     .sort(compareGroups)
@@ -312,6 +363,7 @@ export function buildLinkedDocTree(
   opts: { overdue?: Set<string> } = {},
 ): TreeGroup[] {
   const groups = new Map<string, TreeLeaf[]>()
+  const kinds = new Map<string, TreeGroupLabelKind | null>()
   for (const doc of docs) {
     if (doc.kind === 'page' || doc.kind === 'folder') continue
     const leaf: TreeLeaf = {
@@ -330,6 +382,14 @@ export function buildLinkedDocTree(
       const items = groups.get(bucket) ?? []
       items.push(leaf)
       groups.set(bucket, items)
+      const kind: TreeGroupLabelKind | undefined =
+        groupBy === 'flat' ? 'allDocuments' : doc.tags?.length ? undefined : 'untagged'
+      if (kind) {
+        if (!kinds.has(bucket)) kinds.set(bucket, kind)
+      } else {
+        // A real tag named like the fallback keeps its own text.
+        kinds.set(bucket, null)
+      }
     }
   }
 
@@ -337,6 +397,7 @@ export function buildLinkedDocTree(
     .map(([label, items]) => ({
       key: `${groupBy}:${label}`,
       label,
+      labelKind: kinds.get(label) ?? undefined,
       items: items.sort((a, b) => collator.compare(a.label, b.label)),
     }))
     .sort(compareGroups)

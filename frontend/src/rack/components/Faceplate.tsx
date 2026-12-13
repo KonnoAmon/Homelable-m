@@ -11,6 +11,8 @@ import { U_PX } from '../layout'
 import { useRackPalette } from '../rackTheme'
 import { plateTextColor } from '../plateColors'
 import type { DeviceStatus, FaceplateElement, Port, PortType, PortVisibility } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { rackPortsMessages } from '@/i18n/rackPorts'
 
 const LED_X = 9
 const LED_R = 3
@@ -217,6 +219,8 @@ export const Faceplate = memo(function Faceplate({
   onPortPointerDown,
   onPortPointerUp,
 }: Props) {
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
   const template = getFaceplate(faceplateId)
   const palette = useRackPalette()
   const clipId = useId()
@@ -358,7 +362,7 @@ export const Faceplate = memo(function Faceplate({
                   />
                 </>
               )}
-              <title>{`${port.label} · ${port.type}`}</title>
+              <title>{t.portTooltip(port.label, port.type)}</title>
             </g>
           )
         })}

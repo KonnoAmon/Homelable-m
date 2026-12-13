@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ArrowRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useLocale } from '@/lib/locale'
+import { shortcutsMessages } from '@/i18n/shortcuts'
 import { useWalkthroughStore } from '@/stores/walkthroughStore'
 import { useWalkthroughActions } from './actions'
 import { getSteps, type StepPlacement } from './steps'
@@ -54,9 +56,11 @@ function dialogCardPosition(rect: DOMRect): { left: number; top: number } {
 }
 
 export function WalkthroughOverlay() {
+  const locale = useLocale()
+  const t = shortcutsMessages[locale]
   const { isActive, stepIndex, total, setTotal, next, prev, skip } = useWalkthroughStore()
   const actions = useWalkthroughActions()
-  const steps = useMemo(() => getSteps(STANDALONE), [])
+  const steps = useMemo(() => getSteps(STANDALONE, locale), [locale])
   const step = steps[stepIndex]
 
   // anchorRect: the element the step rings (sidebar/toolbar button). dialogRect:
@@ -179,7 +183,7 @@ export function WalkthroughOverlay() {
       <div
         role="dialog"
         aria-modal="false"
-        aria-label="Getting started walkthrough"
+        aria-label={t.walkthroughOverlayAria}
         className="walkthrough-card-enter absolute pointer-events-auto rounded-xl border border-border bg-popover p-4 shadow-2xl"
         style={{ left: pos.left, top: pos.top, width: CARD_W, transition: 'left 0.25s, top 0.25s' }}
       >
@@ -187,7 +191,7 @@ export function WalkthroughOverlay() {
           <h3 className="text-sm font-semibold text-foreground">{step.title}</h3>
           <button
             onClick={skip}
-            aria-label="Skip walkthrough"
+            aria-label={t.walkthroughSkipAria}
             className="shrink-0 text-muted-foreground hover:text-foreground p-0.5 rounded transition-colors"
           >
             <X size={14} />
@@ -227,7 +231,7 @@ export function WalkthroughOverlay() {
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Previous step"
+              aria-label={t.walkthroughPreviousAria}
               className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40"
               onClick={prev}
               disabled={stepIndex === 0}
@@ -239,7 +243,7 @@ export function WalkthroughOverlay() {
               className="h-7 px-3 text-xs bg-primary text-primary-foreground hover:bg-primary/90"
               onClick={next}
             >
-              {isLast ? 'Finish' : <>Next <ArrowRight size={13} className="ml-1" /></>}
+              {isLast ? t.walkthroughFinish : <>{t.walkthroughNext} <ArrowRight size={13} className="ml-1" /></>}
             </Button>
           </div>
         </div>

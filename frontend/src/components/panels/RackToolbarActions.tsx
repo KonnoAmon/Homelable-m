@@ -14,6 +14,8 @@ import { useRackStore } from '@/rack/store'
 import { useRackPalette } from '@/rack/rackTheme'
 import { loadNetworkLinks } from '@/rack/networkLinks'
 import { useDesignStore } from '@/stores/designStore'
+import { rackViewMessages } from '@/i18n/rackView'
+import { useLocale } from '@/lib/locale'
 import type { CableVisibility } from '@/types'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
@@ -24,13 +26,15 @@ const ghost =
 const triggerClass =
   'gap-1.5 border-transparent bg-transparent px-2 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground dark:bg-transparent dark:hover:bg-secondary cursor-pointer'
 
-const VISIBILITY_OPTIONS: { value: CableVisibility; label: string; icon: typeof Eye }[] = [
-  { value: 'hover', label: 'Cables on hover', icon: MousePointer2 },
-  { value: 'always', label: 'Cables always', icon: Eye },
-  { value: 'hidden', label: 'Cables hidden', icon: EyeOff },
+const VISIBILITY_OPTIONS: { value: CableVisibility; icon: typeof Eye }[] = [
+  { value: 'hover', icon: MousePointer2 },
+  { value: 'always', icon: Eye },
+  { value: 'hidden', icon: EyeOff },
 ]
 
 export function RackToolbarActions() {
+  const locale = useLocale()
+  const t = rackViewMessages[locale]
   const palette = useRackPalette()
   const addRack = useRackStore((s) => s.addRack)
   const cableMode = useRackStore((s) => s.cableMode)
@@ -53,19 +57,23 @@ export function RackToolbarActions() {
       const hints = STANDALONE ? [] : await loadNetworkLinks(designs)
       const created = importCables(hints)
       toast[created > 0 ? 'success' : 'info'](
-        created > 0
-          ? `${created} cable${created > 1 ? 's' : ''} imported from the network canvas`
-          : 'No matching link found — rack the devices first',
+        created > 0 ? t.cablesImported(created) : t.noMatchingLink,
       )
     } finally {
       setImporting(false)
     }
   }
 
+  const visibilityLabel: Record<CableVisibility, string> = {
+    hover: t.cablesOnHover,
+    always: t.cablesAlways,
+    hidden: t.cablesHidden,
+  }
+
   return (
     <>
       <Button size="sm" variant="ghost" className={ghost} onClick={() => addRack({ style: palette.defaultRackStyle })}>
-        <Plus size={14} /> Rack
+        <Plus size={14} /> {t.addRack}
       </Button>
 
       <Button
@@ -73,9 +81,9 @@ export function RackToolbarActions() {
         variant="ghost"
         className={`${ghost} ${cableMode ? 'text-primary' : ''}`}
         onClick={toggleCableMode}
-        title="Drag from one port to another to patch, or click both in turn. Click a cable to select it, then Delete to unplug."
+        title={t.patchHint}
       >
-        <Cable size={14} /> {cableMode ? 'Exit patching' : 'Patch'}
+        <Cable size={14} /> {cableMode ? t.exitPatching : t.patch}
       </Button>
 
       {cableMode && cableDraft && (
@@ -85,7 +93,7 @@ export function RackToolbarActions() {
           className={`${ghost} text-warning`}
           onClick={cancelCableDraft}
         >
-          <X size={14} /> Cancel cable
+          <X size={14} /> {t.cancelCable}
         </Button>
       )}
 
@@ -95,25 +103,25 @@ export function RackToolbarActions() {
           variant="ghost"
           className={`${ghost} text-destructive`}
           onClick={removeSelectedCable}
-          title="Unplug the selected cable (Delete)"
+          title={t.unplugTitle}
         >
-          <Trash2 size={14} /> Unplug
+          <Trash2 size={14} /> {t.unplug}
         </Button>
       )}
 
       <Select value={cableVisibility} onValueChange={(v) => setCableVisibility(v as CableVisibility)}>
-        <SelectTrigger size="sm" className={triggerClass} aria-label="Cable visibility">
+        <SelectTrigger size="sm" className={triggerClass} aria-label={t.cableVisibility}>
           <SelectValue>
             {(() => {
-              const { icon: Icon, label } = VISIBILITY_OPTIONS.find((o) => o.value === cableVisibility)!
-              return <><Icon size={14} /> {label}</>
+              const { icon: Icon } = VISIBILITY_OPTIONS.find((o) => o.value === cableVisibility)!
+              return <><Icon size={14} /> {visibilityLabel[cableVisibility]}</>
             })()}
           </SelectValue>
         </SelectTrigger>
         <SelectContent className="bg-secondary border-border">
-          {VISIBILITY_OPTIONS.map(({ value, icon: Icon, label }) => (
+          {VISIBILITY_OPTIONS.map(({ value, icon: Icon }) => (
             <SelectItem key={value} value={value} className="text-xs">
-              <Icon size={14} /> {label}
+              <Icon size={14} /> {visibilityLabel[value]}
             </SelectItem>
           ))}
         </SelectContent>
@@ -125,13 +133,9 @@ export function RackToolbarActions() {
         className={`${ghost} ${labelsVisible ? 'text-primary' : ''}`}
         onClick={() => setLabelsVisible(!labelsVisible)}
         aria-pressed={labelsVisible}
-        title={
-          labelsVisible
-            ? 'Hide the cable labels — the selected cable keeps its own'
-            : 'Show the cable labels on the canvas'
-        }
+        title={labelsVisible ? t.hideLabelsTitle : t.showLabelsTitle}
       >
-        <Tag size={14} /> Labels
+        <Tag size={14} /> {t.labels}
       </Button>
 
       {!STANDALONE && (
@@ -141,9 +145,9 @@ export function RackToolbarActions() {
           className={ghost}
           disabled={importing}
           onClick={() => void handleImport()}
-          title="One-shot: derive patches from the links already drawn on the logical canvases"
+          title={t.importLinksTitle}
         >
-          <Link2 size={14} /> Import links
+          <Link2 size={14} /> {t.importLinks}
         </Button>
       )}
     </>

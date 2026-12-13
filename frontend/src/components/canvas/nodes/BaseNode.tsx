@@ -14,6 +14,9 @@ import { maskIp, primaryIp, splitIps } from '@/utils/maskIp'
 import { sideHandleCount } from '@/utils/handleUtils'
 import { SideHandles } from './SideHandles'
 import { getServiceUrl } from '@/utils/serviceUrl'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
+import { nodeStatusLabel } from '@/i18n/nodeTypes'
 
 interface BaseNodeProps extends NodeProps<Node<NodeData>> {
   icon: LucideIcon
@@ -25,6 +28,8 @@ function formatStorage(gb: number): string {
 }
 
 export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: BaseNodeProps) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const updateNodeInternals = useUpdateNodeInternals()
   useEffect(() => { updateNodeInternals(id) }, [data.top_handles, data.bottom_handles, data.left_handles, data.right_handles, id, updateNodeInternals])
 
@@ -99,7 +104,7 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
       <div
         className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full"
         style={{ backgroundColor: statusColor }}
-        title={data.status}
+        title={nodeStatusLabel(data.status, locale)}
       />
 
       {/* Main row */}
@@ -245,7 +250,7 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
                   <span className="truncate max-w-20" title={data.cpu_model}>{data.cpu_model}</span>
                 )}
                 {data.cpu_count != null && (
-                  <span className="shrink-0">{data.cpu_model ? `· ${data.cpu_count}c` : `${data.cpu_count} cores`}</span>
+                  <span className="shrink-0">{t.cpuCount(data.cpu_count, Boolean(data.cpu_model))}</span>
                 )}
               </div>
             )}

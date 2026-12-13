@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hexToRgba, rgbaToHex8 } from '@/utils/colorUtils'
+import { useLocale } from '@/lib/locale'
+import { zoneTextMessages } from '@/i18n/zoneText'
 
 export type TextBorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'none'
 
@@ -68,10 +70,19 @@ interface TextModalProps {
   onSubmit: (data: TextFormData) => void
   onDelete?: () => void
   initial?: Partial<TextFormData>
+  /**
+   * Whether this instance creates a text note or edits one. `initial` only
+   * seeds the form and can also prefill an add form, so it does not imply edit.
+   */
+  mode?: 'add' | 'edit'
   title?: string
 }
 
-export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 'Add Text' }: TextModalProps) {
+export function TextModal({ open, onClose, onSubmit, onDelete, initial, mode = 'add', title }: TextModalProps) {
+  const locale = useLocale()
+  const messages = zoneTextMessages[locale]
+  const isEditing = mode === 'edit'
+  const resolvedTitle = title ?? (isEditing ? messages.editTextTitle : messages.addTextTitle)
   const [form, setForm] = useState<TextFormData>({ ...DEFAULT_FORM, ...initial })
 
   const set = <K extends keyof TextFormData>(key: K, value: TextFormData[K]) =>
@@ -84,26 +95,26 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
   }
 
   const colorFields = [
-    { key: 'text_color' as const,       label: 'Text' },
-    { key: 'border_color' as const,     label: 'Border' },
-    { key: 'background_color' as const, label: 'Background' },
+    { key: 'text_color' as const,       label: messages.colors.text },
+    { key: 'border_color' as const,     label: messages.colors.border },
+    { key: 'background_color' as const, label: messages.colors.background },
   ]
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-popover border-border text-foreground max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">{resolvedTitle}</DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-2">
           {/* Text content */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Text</Label>
+            <Label className="text-xs text-muted-foreground">{messages.textContent}</Label>
             <textarea
               value={form.text}
               onChange={(e) => set('text', e.target.value)}
-              placeholder="Type text…"
+              placeholder={messages.textPlaceholder}
               rows={3}
               className={`bg-secondary border border-border text-sm p-2 resize-y min-h-[60px] focus:outline-none focus:border-primary ${modalStyles['modal-radius']}`}
             />
@@ -111,9 +122,9 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
 
           {/* Font (Police) */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Police</Label>
+            <Label className="text-xs text-muted-foreground">{messages.police}</Label>
             <Select value={form.font} onValueChange={(v: string | null) => set('font', v ?? 'inter')}>
-              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`}>
+              <SelectTrigger className={`bg-secondary border-border text-sm h-8 cursor-pointer ${modalStyles['modal-interactive']} ${modalStyles['modal-radius']}`} aria-label={messages.fontSelector}>
                 <SelectValue>
                   {FONTS.find((f) => f.value === form.font)?.label ?? form.font}
                 </SelectValue>
@@ -130,7 +141,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
 
           {/* Colors */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Colors</Label>
+            <Label className="text-xs text-muted-foreground">{messages.colorsLabel}</Label>
             <div className="grid grid-cols-3 gap-2">
               {colorFields.map(({ key, label }) => {
                 const { hex6, alpha } = hexToRgba(form[key])
@@ -155,7 +166,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
                       value={alpha}
                       onChange={(e) => set(key, rgbaToHex8(hex6, Number(e.target.value)))}
                       className="w-full h-1 accent-primary cursor-pointer"
-                      title={`Opacity: ${alpha}%`}
+                      title={messages.opacity(alpha)}
                     />
                     <span className="text-[9px] text-muted-foreground/60">{label} {alpha}%</span>
                   </div>
@@ -166,7 +177,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
 
           {/* Text size */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Size</Label>
+            <Label className="text-xs text-muted-foreground">{messages.size}</Label>
             <div className="grid grid-cols-6 gap-1">
               {TEXT_SIZES.map(({ value, label }) => {
                 const isSelected = form.text_size === value
@@ -176,6 +187,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
                     type="button"
                     onClick={() => set('text_size', value)}
                     className={`flex items-center justify-center h-8 rounded transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
+                    aria-label={messages.textSizeAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -192,9 +204,10 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
 
           {/* Border style */}
           <div className="flex flex-col gap-1.5">
-            <Label className="text-xs text-muted-foreground">Border Style</Label>
+            <Label className="text-xs text-muted-foreground">{messages.borderStyle}</Label>
             <div className="grid grid-cols-5 gap-1">
-              {BORDER_STYLES.map(({ value, label, preview }) => {
+              {BORDER_STYLES.map(({ value, preview }) => {
+                const label = messages.borderStyles[value]
                 const isSelected = form.border_style === value
                 return (
                   <button
@@ -203,6 +216,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
                     title={label}
                     onClick={() => set('border_style', value)}
                     className={`flex flex-col items-center justify-center h-10 rounded text-xs gap-0.5 transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
+                    aria-label={messages.borderStyleAria(label)}
                     style={{
                       background: isSelected ? '#00d4ff22' : '#21262d',
                       border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -220,7 +234,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
           {/* Border width (only when style != none) */}
           {form.border_style !== 'none' && (
             <div className="flex flex-col gap-1.5">
-              <Label className="text-xs text-muted-foreground">Border Width</Label>
+              <Label className="text-xs text-muted-foreground">{messages.borderWidth}</Label>
               <div className="grid grid-cols-5 gap-1">
                 {BORDER_WIDTHS.map(({ value, label }) => {
                   const isSelected = form.border_width === value
@@ -230,6 +244,7 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
                       type="button"
                       onClick={() => set('border_width', value)}
                       className={`flex items-center justify-center h-8 rounded text-xs transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
+                      aria-label={messages.borderWidthAria(label)}
                       style={{
                         background: isSelected ? '#00d4ff22' : '#21262d',
                         border: `1px solid ${isSelected ? '#00d4ff88' : '#30363d'}`,
@@ -253,15 +268,15 @@ export function TextModal({ open, onClose, onSubmit, onDelete, initial, title = 
                 className="text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                 onClick={() => { onDelete(); onClose() }}
               >
-                Delete
+                {messages.delete}
               </Button>
             )}
             <div className="flex gap-2 ml-auto">
               <Button type="button" variant="ghost" size="sm" className={`cursor-pointer ${modalStyles['modal-cancel-hover']}`} onClick={onClose}>
-                Cancel
+                {messages.cancel}
               </Button>
               <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">
-                {title === 'Add Text' ? 'Add' : 'Save'}
+                {isEditing ? messages.save : messages.add}
               </Button>
             </div>
           </div>

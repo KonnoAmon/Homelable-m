@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { NodeModal } from '../NodeModal'
+import { useLocaleStore } from '@/lib/locale'
 import type { NodeData } from '@/types'
 
 // ── Mock Shadcn Select with native <select> for testability ───────────────
@@ -45,6 +46,14 @@ const BASE: Partial<NodeData> = {
 
 describe('NodeModal', () => {
 
+  beforeEach(() => {
+    useLocaleStore.getState().setLocale('en')
+  })
+
+  afterEach(() => {
+    useLocaleStore.getState().setLocale('en')
+  })
+
   // ── Visibility ────────────────────────────────────────────────────────
 
   it('renders nothing when closed', () => {
@@ -63,9 +72,42 @@ describe('NodeModal', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeDefined()
   })
 
-  it('shows "Save" button when title is Edit Node', () => {
-    renderModal({ title: 'Edit Node' })
+  it('shows "Save" button when editing an existing node', () => {
+    renderModal({ initial: BASE, mode: 'edit' })
     expect(screen.getByRole('button', { name: 'Save' })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDefined()
+  })
+
+  it('keeps a custom title while still choosing add mode without initial', () => {
+    renderModal({ title: 'Custom Node' })
+    expect(screen.getByText('Custom Node')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
+  // ── Simplified Chinese ────────────────────────────────────────────────
+
+  it('renders Chinese add mode and required-label validation', () => {
+    useLocaleStore.getState().setLocale('zh-CN')
+    const { onSubmit } = renderModal()
+    expect(screen.getByText('添加节点')).toBeDefined()
+    expect(screen.getByRole('button', { name: '添加' })).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText('请填写名称')).toBeDefined()
+  })
+
+  it('saves an existing node with Chinese edit labels', () => {
+    useLocaleStore.getState().setLocale('zh-CN')
+    const { onSubmit, onClose } = renderModal({ initial: BASE, mode: 'edit' })
+    expect(screen.getByText('编辑节点')).toBeDefined()
+    expect(screen.getByPlaceholderText('我的服务器')).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(onSubmit).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+    expect((onSubmit.mock.calls[0][0] as Partial<NodeData>).label).toBe('My Server')
   })
 
   it('pre-fills form from initial prop', () => {
@@ -87,7 +129,7 @@ describe('NodeModal', () => {
 
   it('deletes and closes when Delete confirm is accepted', () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const { onClose, onSubmit } = renderModal({ title: 'Edit Node', initial: BASE })
+    const { onClose, onSubmit } = renderModal({ title: 'Edit Node', initial: BASE, mode: 'edit' })
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ _delete: true }))
     expect(onClose).toHaveBeenCalledOnce()
@@ -98,7 +140,7 @@ describe('NodeModal', () => {
   // closing the modal even when the user cancelled the confirm dialog.
   it('does not delete or close when Delete confirm is cancelled', () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    const { onClose, onSubmit } = renderModal({ title: 'Edit Node', initial: BASE })
+    const { onClose, onSubmit } = renderModal({ title: 'Edit Node', initial: BASE, mode: 'edit' })
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(onSubmit).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()

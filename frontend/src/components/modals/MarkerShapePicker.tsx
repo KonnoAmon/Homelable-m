@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react'
 import type { MarkerShape } from '@/types'
 import { MARKER_SHAPES } from '@/utils/edgeMarkers'
+import { useLocale } from '@/lib/locale'
+import { linkMessages } from '@/i18n/link'
 
 /** 16x16 preview glyph for a marker shape (used in the picker buttons). */
 function markerGlyph(shape: MarkerShape, color: string): ReactElement {
@@ -28,6 +30,8 @@ interface MarkerShapePickerProps {
 
 /** A labeled row of buttons to pick the marker shape for one edge end. */
 export function MarkerShapePicker({ label, value, onChange }: MarkerShapePickerProps) {
+  const locale = useLocale()
+  const t = linkMessages[locale]
   return (
     <div className="flex items-center gap-2">
       <span className="text-xs text-muted-foreground w-10 shrink-0">{label}</span>
@@ -39,7 +43,7 @@ export function MarkerShapePicker({ label, value, onChange }: MarkerShapePickerP
               key={shape}
               type="button"
               onClick={() => onChange(shape)}
-              aria-label={`${label} marker ${shape}`}
+              aria-label={t.markerAria(label, shape)}
               aria-pressed={active}
               title={shape}
               className="w-7 h-7 rounded border flex items-center justify-center transition-colors shrink-0"

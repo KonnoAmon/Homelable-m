@@ -7,6 +7,7 @@ import { applyDagreLayout } from '@/utils/layout'
 import { placeDockerChildren } from '@/utils/importDockerHosts'
 import { migrateClusterHandles } from '@/utils/canvasSerializer'
 import { normalizePortLabels } from '@/utils/handleUtils'
+import { getAppPrompts } from '@/i18n/appPrompts'
 
 /**
  * Hardware specs as canvas properties.
@@ -139,7 +140,7 @@ export function parseYamlToCanvas(
   const raw = yaml.load(yamlString)
 
   if (!Array.isArray(raw)) {
-    throw new Error('YAML must be a list of node objects (top-level array)')
+    throw new Error(getAppPrompts().yamlMustBeList)
   }
 
   const entries = raw as unknown[]
@@ -158,10 +159,10 @@ export function parseYamlToCanvas(
     const entryRecord = entry as Record<string, unknown>
 
     if (!entryRecord.nodeType || typeof entryRecord.nodeType !== 'string') {
-      throw new Error(`Each YAML entry must have a "nodeType" string field`)
+      throw new Error(getAppPrompts().yamlEntryNodeType)
     }
     if (!entryRecord.label || typeof entryRecord.label !== 'string') {
-      throw new Error(`Each YAML entry must have a "label" string field`)
+      throw new Error(getAppPrompts().yamlEntryLabel)
     }
 
     const yn = entryRecord as unknown as YamlNode

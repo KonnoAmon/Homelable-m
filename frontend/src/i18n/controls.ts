@@ -1,5 +1,6 @@
 const en = {
   close: 'Close',
+  notifications: 'Notifications',
   ariaLabelConfig: {
     'controls.ariaLabel': 'Control Panel',
     'controls.zoomIn.ariaLabel': 'Zoom In',
@@ -13,6 +14,7 @@ const en = {
 
 const zhCN: typeof en = {
   close: '关闭',
+  notifications: '通知',
   ariaLabelConfig: {
     'controls.ariaLabel': '控制面板',
     'controls.zoomIn.ariaLabel': '放大',

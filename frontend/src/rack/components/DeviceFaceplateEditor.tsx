@@ -18,6 +18,8 @@ import { getFaceplate } from '../faceplates'
 import { MAX_RACK_U } from '../rackDefaults'
 import type { DeviceRackModel } from '../deviceRackModel'
 import { RACK_COLUMNS, type DeviceStatus } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { rackPortsMessages, faceplateLabel } from '@/i18n/rackPorts'
 
 const inputClass =
   'w-full rounded border border-border bg-secondary px-2 py-1 text-sm text-foreground outline-none focus:border-primary'
@@ -34,6 +36,8 @@ interface Props {
 }
 
 export function DeviceFaceplateEditor({ value, label, status, editable, onChange }: Props) {
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
   const [pickerOpen, setPickerOpen] = useState(false)
   const [positioning, setPositioning] = useState(false)
   const [selectedPortId, setSelectedPortId] = useState<string | null>(null)
@@ -68,24 +72,23 @@ export function DeviceFaceplateEditor({ value, label, status, editable, onChange
         />
         {!editable && (
           <p className="text-[11px] text-muted-foreground">
-            {plate.label} · {value.uHeight}U · {value.ports.length} port
-            {value.ports.length === 1 ? '' : 's'}
+            {t.plateSummary(faceplateLabel(plate, locale), value.uHeight, value.ports.length)}
           </p>
         )}
       </div>
       {editable && (
         <>
           <div className="flex flex-col gap-1.5">
-            <Label className={fieldLabel}>Faceplate</Label>
+            <Label className={fieldLabel}>{t.faceplate}</Label>
             <button
               type="button"
-              aria-label="Faceplate"
+              aria-label={t.faceplate}
               data-faceplate={value.faceplateId}
               onClick={() => setPickerOpen(true)}
               className="flex cursor-pointer flex-col items-start gap-0.5 rounded border border-border bg-secondary px-2 py-1.5 text-left hover:border-primary"
             >
-              <span className="text-sm">{plate.label}</span>
-              <span className="text-[11px] text-primary">Browse faceplates…</span>
+              <span className="text-sm">{faceplateLabel(plate, locale)}</span>
+              <span className="text-[11px] text-primary">{t.browseFaceplates}</span>
             </button>
             <FaceplatePicker
               open={pickerOpen}
@@ -97,13 +100,13 @@ export function DeviceFaceplateEditor({ value, label, status, editable, onChange
 
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-              <Label className={fieldLabel}>Height (U)</Label>
+              <Label className={fieldLabel}>{t.heightU}</Label>
               <input
                 type="number"
                 min={1}
                 max={MAX_RACK_U}
                 className={inputClass}
-                aria-label="Height (U)"
+                aria-label={t.heightU}
                 value={value.uHeight}
                 onChange={(e) =>
                   onChange({
@@ -116,24 +119,24 @@ export function DeviceFaceplateEditor({ value, label, status, editable, onChange
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label className={fieldLabel}>{`Width (/${RACK_COLUMNS})`}</Label>
+              <Label className={fieldLabel}>{`${t.width} (/${RACK_COLUMNS})`}</Label>
               <select
                 className={inputClass}
-                aria-label="Width"
+                aria-label={t.width}
                 value={value.colSpan}
                 onChange={(e) => onChange({ ...value, colSpan: Number(e.target.value) })}
               >
-                <option value={RACK_COLUMNS}>Full width</option>
-                <option value={RACK_COLUMNS / 2}>Half width</option>
-                <option value={RACK_COLUMNS / 3}>Third width</option>
-                <option value={RACK_COLUMNS / 4}>Quarter width</option>
-                <option value={RACK_COLUMNS / 6}>Sixth width</option>
+                <option value={RACK_COLUMNS}>{t.fullWidth}</option>
+                <option value={RACK_COLUMNS / 2}>{t.halfWidth}</option>
+                <option value={RACK_COLUMNS / 3}>{t.thirdWidth}</option>
+                <option value={RACK_COLUMNS / 4}>{t.quarterWidth}</option>
+                <option value={RACK_COLUMNS / 6}>{t.sixthWidth}</option>
               </select>
             </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label className={fieldLabel}>Colours</Label>
+            <Label className={fieldLabel}>{t.colours}</Label>
             <PlateColorFields
               faceplateId={value.faceplateId}
               value={{

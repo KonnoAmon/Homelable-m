@@ -29,6 +29,10 @@ import { deviceTypeForFaceplate, getFaceplate } from '../faceplates'
 import { findSlot } from '../layout'
 import { canFollowNode, resolveDeviceStatus } from '../deviceStatus'
 import { generateUUID } from '@/utils/uuid'
+import { useLocale, type Locale } from '@/lib/locale'
+import { rackEditMessages } from '@/i18n/rackEdit'
+import { faceplateLabel } from '@/i18n/rackPorts'
+import { nodeTypeLabel } from '@/i18n/nodeTypes'
 import {
   RACK_COLUMNS,
   type InventoryDevice,
@@ -53,10 +57,10 @@ const fieldLabel = 'text-xs text-muted-foreground'
  * appending it again printed "192.168.1.63 · 192.168.1.63". Show the IP only
  * when it adds something, and the type as the tiebreaker between look-alikes.
  */
-function inventoryOption(item: InventoryDevice): string {
+function inventoryOption(item: InventoryDevice, locale: Locale): string {
   const parts = [item.label]
   if (item.ip && item.ip !== item.label) parts.push(item.ip)
-  if (item.type) parts.push(item.type)
+  if (item.type) parts.push(locale === 'zh-CN' ? nodeTypeLabel(item.type, locale) : item.type)
   return parts.join(' · ')
 }
 
@@ -78,6 +82,8 @@ export function RackDeviceModal() {
 }
 
 function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: () => void }) {
+  const locale = useLocale()
+  const m = rackEditMessages[locale]
   const device = useRackStore((s) => s.devices.find((d) => d.id === deviceId))
   const racks = useRackStore((s) => s.racks)
   const devices = useRackStore((s) => s.devices)
@@ -200,11 +206,11 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
       entry = useRackStore.getState().inventory.find((i) => i.id === picked.id)
     }
     if (!entry) {
-      toast.error('That device cannot be mounted in a rack')
+      toast.error(m.cannotMount)
       return
     }
     if (entry.racked) {
-      toast.error(`${entry.label} is already mounted in this design`)
+      toast.error(m.alreadyMounted(entry.label))
       return
     }
     applyInventoryItem(entry)
@@ -232,9 +238,9 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
       // The plate may have taken the entry's name; keep the open form in step.
       const next = useRackStore.getState().devices.find((d) => d.id === device.id)
       if (next) setLabel(next.label)
-      toast.success(`Linked to ${entry.label}`)
+      toast.success(m.linkedTo(entry.label))
     } else {
-      toast.error(`${entry.label} is already mounted in this design`)
+      toast.error(m.alreadyMounted(entry.label))
     }
   }
 
@@ -276,13 +282,13 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
     // still write the new plate's ports onto the old faceplate, silently.
     if (plateChanged && faceplateId !== device.faceplateId) {
       if (!applyFaceplate(device.id, faceplateId)) {
-        toast.error('No room in the rack for that faceplate')
+        toast.error(m.noRoomFaceplate)
         return null
       }
     }
     const name = label.trim() || device.label
     if (!updateDevice(device.id, { ...geometry, label: name, status, ...plateColors, portVisibility })) {
-      toast.error('No room in the rack for that size')
+      toast.error(m.noRoomSize)
       return null
     }
     return device.id
@@ -290,7 +296,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
 
   async function commitCreate(): Promise<string | null> {
     if (!rackId) {
-      toast.error('Add a rack first')
+      toast.error(m.addRackFirst)
       return null
     }
     const name = label.trim()
@@ -307,7 +313,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
     let entryId = inventoryId
     if (source === 'new') {
       if (!name) {
-        toast.error('Name the device first')
+        toast.error(m.nameDeviceFirst)
         return null
       }
       // `createInventoryDevice` POSTs straight to the Device Inventory, so a
@@ -323,13 +329,13 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
         ip: newIp.trim() || null,
       })
       if (!created) {
-        toast.error('Could not add the device to the inventory')
+        toast.error(m.inventoryCreateFailed)
         return null
       }
       entryId = created.id
     }
     if (!entryId) {
-      toast.error('Pick a device from the inventory')
+      toast.error(m.pickDevice)
       return null
     }
     const id = mountFromInventory(entryId, rackId, { ...geometry, faceplateId })
@@ -341,7 +347,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
   }
 
   function noRoom(): null {
-    toast.error('No free slot in this rack')
+    toast.error(m.noFreeSlot)
     return null
   }
 
@@ -372,25 +378,25 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
       <DialogContent className="border-border bg-popover text-foreground max-w-[calc(100%-2rem)] sm:max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader className="gap-0.5">
           <DialogTitle className="text-base font-semibold">
-            {isEdit ? 'Edit Device' : 'Add Device'}
+            {isEdit ? m.editDevice : m.addDevice}
           </DialogTitle>
           {/* What is being edited, at a glance: the plate and where it sits. */}
           <p className="text-xs text-muted-foreground">
-            {plate.label} · {uHeight}U
+            {faceplateLabel(plate, locale)} · {uHeight}U
             {isEdit && <span className="font-mono"> · U{uStart}</span>}
           </p>
         </DialogHeader>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-1 flex flex-col gap-5">
           {!isEdit && (
-            <Field label="Source">
+            <Field label={m.source}>
               {/* A segmented control: three mutually exclusive starting points. */}
               <div className="flex gap-1 rounded-md border border-border bg-background p-1">
                 {(
                   [
-                    ['inventory', 'From inventory'],
-                    ['new', 'New device'],
-                    ['accessory', 'Accessory'],
+                    ['inventory', m.sourceInventory],
+                    ['new', m.sourceNew],
+                    ['accessory', m.sourceAccessory],
                   ] as [Source, string][]
                 ).map(([value, text]) => (
                   <button
@@ -420,19 +426,21 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
               aside={
                 <button
                   type="button"
-                  aria-label="Faceplate"
+                  aria-label={m.faceplate}
                   data-faceplate={faceplateId}
                   onClick={() => setPickerOpen(true)}
                   className="flex max-w-[65%] cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-0.5 text-[11px] transition-colors hover:border-primary"
                 >
                   {/* The current plate names itself; `Change` is what says the
                       name is a button and not a read-out. */}
-                  <span className="truncate text-muted-foreground">{plate.label}</span>
-                  <span className="shrink-0 text-primary">Change</span>
+                  <span className="truncate text-muted-foreground">
+                    {faceplateLabel(plate, locale)}
+                  </span>
+                  <span className="shrink-0 text-primary">{m.change}</span>
                 </button>
               }
             >
-              Faceplate
+              {m.faceplate}
             </SectionHeader>
             <FaceplatePicker
               open={pickerOpen}
@@ -442,9 +450,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
               onClose={() => setPickerOpen(false)}
             />
             {plateChanged && isEdit && (
-              <p className="text-[11px] text-warning">
-                Changing the plate replaces its ports and drops their patches.
-              </p>
+              <p className="text-[11px] text-warning">{m.platePortReplaceWarning}</p>
             )}
             {/* A dot grid behind the plate, like the canvas it will hang on. */}
             <div
@@ -456,7 +462,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
             >
               <PortPositionEditor
                 faceplateId={faceplateId}
-                label={label || plate.label}
+                label={label || faceplateLabel(plate, locale)}
                 status={previewStatus}
                 ports={ports}
                 uHeight={uHeight}
@@ -483,14 +489,14 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
               />
 
               <section className="flex flex-col gap-3">
-                <SectionHeader>Information</SectionHeader>
+                <SectionHeader>{m.information}</SectionHeader>
                 {showInventoryPicker && STANDALONE && (
                   /* No backend, so no Device Inventory modal to open (it reads
                      `pending_devices` over REST) — standalone keeps the flat list. */
-                  <Field label="Device Inventory entry">
+                  <Field label={m.inventoryEntry}>
                     <select
                       className={inputClass}
-                      aria-label="Device Inventory entry"
+                      aria-label={m.inventoryEntry}
                       value={inventoryId}
                       onChange={(e) => {
                         const item = inventory.find((i) => i.id === e.target.value)
@@ -498,10 +504,10 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                         else setInventoryId('')
                       }}
                     >
-                      <option value="">Select a device…</option>
+                      <option value="">{m.selectDevicePlaceholder}</option>
                       {unracked.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {inventoryOption(item)}
+                          {inventoryOption(item, locale)}
                         </option>
                       ))}
                     </select>
@@ -509,28 +515,26 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                 )}
 
                 {showInventoryPicker && !STANDALONE && (
-                  <Field label="Device Inventory entry">
+                  <Field label={m.inventoryEntry}>
                     {/* Opens the real Device Inventory rather than a flat <select>:
                         the user gets its search, source/type filters and the tech
                         detail on each card to tell look-alike hosts apart. */}
                     <button
                       type="button"
-                      aria-label="Device Inventory entry"
+                      aria-label={m.inventoryEntry}
                       data-device-id={inventoryId}
                       onClick={() => setInventoryPickerOpen(true)}
                       className="flex cursor-pointer flex-col items-start gap-0.5 rounded-md border border-border bg-secondary px-2.5 py-1.5 text-left transition-colors hover:border-primary"
                     >
                       <span className="text-sm">
-                        {selectedEntry ? inventoryOption(selectedEntry) : 'No device picked yet'}
+                        {selectedEntry ? inventoryOption(selectedEntry, locale) : m.noDevicePicked}
                       </span>
                       <span className="text-[11px] text-primary">
-                        {selectedEntry ? 'Change device…' : 'Browse the Device Inventory…'}
+                        {selectedEntry ? m.changeDevice : m.browseInventory}
                       </span>
                     </button>
                     {unracked.length === 0 && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Everything in the inventory is already racked — create a new device instead.
-                      </p>
+                      <p className="text-[11px] text-muted-foreground">{m.everythingRacked}</p>
                     )}
                     {/* Rendered inside this DialogContent on purpose: an open Base UI
                         dialog marks outside content inert, so a sibling overlay would
@@ -545,10 +549,10 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                 )}
 
                 {!isEdit && source === 'new' && (
-                  <Field label="IP (optional)">
+                  <Field label={m.ipOptional}>
                     <input
                       className={`${inputClass} font-mono`}
-                      aria-label="IP"
+                      aria-label={m.ip}
                       value={newIp}
                       onChange={(e) => setNewIp(e.target.value)}
                       placeholder="192.168.1.10"
@@ -557,10 +561,10 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                 )}
 
                 {!isEdit && racks.length > 1 && (
-                  <Field label="Rack">
+                  <Field label={m.rack}>
                     <select
                       className={inputClass}
-                      aria-label="Rack"
+                      aria-label={m.rack}
                       value={rackId}
                       onChange={(e) => setRackId(e.target.value)}
                     >
@@ -573,85 +577,87 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                   </Field>
                 )}
 
-                <Field label="Label">
+                <Field label={m.label}>
                   <input
                     className={inputClass}
-                    aria-label="Label"
+                    aria-label={m.label}
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
-                    placeholder={source === 'accessory' ? plate.label : 'Device name'}
+                    placeholder={
+                      source === 'accessory'
+                        ? faceplateLabel(plate, locale)
+                        : m.deviceNamePlaceholder
+                    }
                   />
                 </Field>
 
-                <Field label="Status">
+                <Field label={m.status}>
                   <select
                     className={inputClass}
-                    aria-label="Status"
+                    aria-label={m.status}
                     value={status}
                     onChange={(e) => setStatus(e.target.value as MountStatus)}
                   >
                     {/* Only offered when there is a node to read: the rack runs no
                         check of its own. */}
-                    {canCheck && <option value="auto">Check device (live)</option>}
-                    <option value="online">Online</option>
-                    <option value="offline">Offline</option>
-                    <option value="unknown">Unknown</option>
+                    {canCheck && <option value="auto">{m.statusAuto}</option>}
+                    <option value="online">{m.statusOnline}</option>
+                    <option value="offline">{m.statusOffline}</option>
+                    <option value="unknown">{m.statusUnknown}</option>
                   </select>
                   {status === 'auto' && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Follows the status check configured on the matching canvas node.
-                    </p>
+                    <p className="text-[11px] text-muted-foreground">{m.statusAutoHint}</p>
                   )}
                 </Field>
               </section>
 
               <section className="flex flex-col gap-3">
-                <SectionHeader>Placement</SectionHeader>
+                <SectionHeader>{m.placement}</SectionHeader>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="U position">
+                  <Field label={m.uPosition}>
                     <input
                       type="number"
                       min={1}
                       className={`${inputClass} font-mono`}
-                      aria-label="U position"
+                      aria-label={m.uPosition}
                       value={uStart}
                       onChange={(e) => setUStart(Number(e.target.value) || 1)}
                     />
                   </Field>
-                  <Field label="Height (U)">
+                  <Field label={m.heightU}>
                     <input
                       type="number"
                       min={1}
                       max={12}
                       className={`${inputClass} font-mono`}
-                      aria-label="Height (U)"
+                      aria-label={m.heightU}
                       value={uHeight}
                       onChange={(e) => setUHeight(Number(e.target.value) || 1)}
                     />
                   </Field>
-                  <Field label="Column">
+                  <Field label={m.column}>
                     <input
                       type="number"
                       min={0}
                       max={RACK_COLUMNS - 1}
                       className={`${inputClass} font-mono`}
-                      aria-label="Column"
+                      aria-label={m.column}
                       value={colStart}
                       onChange={(e) => setColStart(Number(e.target.value) || 0)}
                     />
                   </Field>
-                  <Field label={`Width (/${RACK_COLUMNS})`}>
+                  <Field label={m.widthOf(RACK_COLUMNS)}>
                     <select
                       className={inputClass}
-                      aria-label="Width"
+                      aria-label={m.width}
                       value={colSpan}
                       onChange={(e) => setColSpan(Number(e.target.value))}
                     >
-                      <option value={RACK_COLUMNS}>Full width</option>
-                      <option value={RACK_COLUMNS / 2}>Half width</option>
-                      <option value={RACK_COLUMNS / 3}>Third width</option>
-                      <option value={RACK_COLUMNS / 4}>Quarter width</option>
-                      <option value={RACK_COLUMNS / 6}>Sixth width</option>
+                      <option value={RACK_COLUMNS}>{m.widthFull}</option>
+                      <option value={RACK_COLUMNS / 2}>{m.widthHalf}</option>
+                      <option value={RACK_COLUMNS / 3}>{m.widthThird}</option>
+                      <option value={RACK_COLUMNS / 4}>{m.widthQuarter}</option>
+                      <option value={RACK_COLUMNS / 6}>{m.widthSixth}</option>
                     </select>
                   </Field>
                 </div>
@@ -663,7 +669,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                   above. Unset reads "Auto": the label keeps itself readable on
                   whatever panel colour is picked. */}
               <section className="flex flex-col gap-3">
-                <SectionHeader>Appearance</SectionHeader>
+                <SectionHeader>{m.appearance}</SectionHeader>
                 <PlateColorFields
                   faceplateId={faceplateId}
                   value={colors}
@@ -675,7 +681,7 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                   rule over an empty column reads as a missing section. */}
               {!isAccessory && (
                 <section className="flex flex-col gap-3">
-                  <SectionHeader>Ports</SectionHeader>
+                  <SectionHeader>{m.ports}</SectionHeader>
                   <PortListEditor
                     ports={ports}
                     onChange={setLocalPorts}
@@ -688,16 +694,16 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                   {/* How the canvas draws these sockets — a display choice about
                       this mount, not a fact about the hardware, so it stays on
                       the mount and never reaches the inventory entry. */}
-                  <Field label="Show ports on the canvas">
+                  <Field label={m.showPortsOnCanvas}>
                     <select
                       className={`${inputClass} text-xs`}
-                      aria-label="Show ports on the canvas"
+                      aria-label={m.showPortsOnCanvas}
                       value={portVisibility}
                       onChange={(e) => setPortVisibility(e.target.value as PortVisibility)}
                     >
-                      <option value="auto">Automatic (switches and patch panels)</option>
-                      <option value="always">Always</option>
-                      <option value="hover">On hover or selection</option>
+                      <option value="auto">{m.portVisibilityAuto}</option>
+                      <option value="always">{m.portVisibilityAlways}</option>
+                      <option value="hover">{m.portVisibilityHover}</option>
                     </select>
                   </Field>
                 </section>
@@ -727,19 +733,19 @@ function DeviceForm({ deviceId, onClose }: { deviceId: string | null; onClose: (
                 onClick={handleUnmount}
                 className="cursor-pointer text-destructive hover:bg-[#f8514922] hover:text-destructive"
               >
-                Unmount{device?.deviceId ? ' (stays in inventory)' : ''}
+                {device?.deviceId ? m.unmountKeepInventory : m.unmount}
               </Button>
             )}
             <div className="ml-auto flex gap-2">
               <Button type="button" variant="ghost" onClick={onClose} className="cursor-pointer">
-                Cancel
+                {m.cancel}
               </Button>
               <Button
                 type="submit"
                 disabled={busy}
                 className="cursor-pointer bg-primary px-5 text-primary-foreground hover:bg-[#00b8e0]"
               >
-                {isEdit ? 'Save' : 'Add'}
+                {isEdit ? m.save : m.add}
               </Button>
             </div>
           </div>

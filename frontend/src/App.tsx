@@ -1350,7 +1350,6 @@ export default function App() {
           open={addNodeOpen}
           onClose={() => setAddNodeOpen(false)}
           onSubmit={handleAddNode}
-          title="Add Node"
           parentCandidates={nodes.map((n) => ({ id: n.id, label: n.data.label ?? n.id, type: n.data.type, container_mode: n.data.container_mode }))}
           onEditTypeStyle={setStyleEditorType}
         />
@@ -1362,7 +1361,7 @@ export default function App() {
           onClose={() => setEditNodeId(null)}
           onSubmit={handleUpdateNode}
           initial={editNode?.data}
-          title="Edit Node"
+          mode="edit"
           parentCandidates={(() => {
             const descendants = new Set<string>()
             if (editNodeId) {
@@ -1400,7 +1399,6 @@ export default function App() {
           onDelete={handleEdgeDelete}
           onClearWaypoints={handleClearWaypoints}
           initial={editEdge?.data}
-          title="Edit Link"
         />
 
         {!STANDALONE && (
@@ -1490,7 +1488,6 @@ export default function App() {
           onImportSubnet={(cidr) => { pendingZoneSubnet.current = cidr }}
           countSubnetMatches={(cidr) => countSubnetMatches(cidr)}
           importOnSubmit
-          title="Add Zone"
         />
 
         {/* key forces re-mount when editing a different rect */}
@@ -1500,6 +1497,7 @@ export default function App() {
           onClose={() => setEditingGroupRectId(null)}
           onSubmit={handleUpdateGroupRect}
           onDelete={handleDeleteGroupRect}
+          mode="edit"
           onImportSubnet={(cidr) => { if (editingGroupRectId) handleImportSubnetIntoZone(editingGroupRectId, cidr) }}
           countSubnetMatches={(cidr) => countSubnetMatches(cidr, editingGroupRectId ?? undefined)}
           initial={(() => {
@@ -1523,14 +1521,12 @@ export default function App() {
               z_order: rc.z_order ?? 1,
             }
           })()}
-          title="Edit Zone"
         />
 
         <TextModal
           open={addTextOpen}
           onClose={() => setAddTextOpen(false)}
           onSubmit={handleAddText}
-          title="Add Text"
         />
 
         <TextModal
@@ -1539,6 +1535,7 @@ export default function App() {
           onClose={() => setEditingTextId(null)}
           onSubmit={handleUpdateText}
           onDelete={handleDeleteText}
+          mode="edit"
           initial={(() => {
             const n = editingTextId ? nodes.find((nd) => nd.id === editingTextId) : null
             if (!n) return undefined
@@ -1554,7 +1551,6 @@ export default function App() {
               background_color: rc.background ?? '#00000000',
             }
           })()}
-          title="Edit Text"
         />
 
         {/* key forces re-mount on open so useState captures current theme as original */}

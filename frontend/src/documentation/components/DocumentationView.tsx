@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { useCanvasStore } from '@/stores/canvasStore'
 import { useDesignStore } from '@/stores/designStore'
 import type { InventoryEntry } from '@/types'
+import { docPagesMessages } from '@/i18n/docPages'
+import { useLocale } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 import { DOCS_VIEW_SEGMENT, withBase } from '@/utils/basePath'
 import { copyToClipboard } from '@/utils/clipboard'
@@ -39,16 +41,16 @@ const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
 
 const GROUP_OPTIONS = Object.keys(GROUP_BY_LABELS) as GroupBy[]
 
-function updateConfirmation(result: UpdatePreview): string {
+function updateConfirmation(result: UpdatePreview, t: typeof docPagesMessages.en): string {
   const names = [...new Set(
     result.changes
       .filter((change) => change.status !== 'same')
       .map((change) => change.name.trim())
       .filter(Boolean),
   )]
-  if (names.length === 0) return 'Documentation already matched the device — marked as up to date'
+  if (names.length === 0) return t.matchedDevice
   const shown = names.slice(0, 3).join(', ')
-  return `Documentation updated: ${shown}${names.length > 3 ? `, and ${names.length - 3} more` : ''}`
+  return names.length > 3 ? t.updatedMore(shown, names.length - 3) : t.updated(shown)
 }
 
 /**
@@ -59,6 +61,8 @@ function updateConfirmation(result: UpdatePreview): string {
  * beside the canvas rather than inside a design.
  */
 export function DocumentationView() {
+  const locale = useLocale()
+  const t = docPagesMessages[locale]
   const {
     docs,
     loaded,
@@ -192,7 +196,7 @@ export function DocumentationView() {
 
   const handleSelect = useCallback(
     async (leaf: TreeLeaf) => {
-      if (dirty && !window.confirm('Discard the unsaved changes to this document?')) return
+      if (dirty && !window.confirm(t.discardUnsaved)) return
       if (leaf.docId) {
         await open(leaf.docId)
         return
@@ -206,10 +210,10 @@ export function DocumentationView() {
       })
       if (doc) {
         await open(doc.id)
-        toast.success('Document created from the device facts')
+        toast.success(t.documentCreated)
       }
     },
-    [create, devices, dirty, open],
+    [create, devices, dirty, open, t],
   )
 
   // A folder's `+`. The folder opens so the new item lands in sight; a page
@@ -250,19 +254,19 @@ export function DocumentationView() {
       const target = targetId ? docs.find((d) => d.id === targetId) : null
       if (targetId && !target) return
       const question = target
-        ? `Move \u201c${doc.title}\u201d into \u201c${target.title}\u201d?`
-        : `Move \u201c${doc.title}\u201d out to the top of the Library?`
+        ? t.moveInto(doc.title, target.title)
+        : t.moveOut(doc.title)
       if (!window.confirm(question)) return
       try {
         await move(doc.id, targetId)
         // Land somewhere the user can see: a closed folder would swallow it.
         if (targetId && !expanded.includes(targetId)) setExpanded([...expanded, targetId])
-        toast.success(target ? `Moved into \u201c${target.title}\u201d` : 'Moved to the top of the Library')
+        toast.success(target ? t.movedInto(target.title) : t.movedToTop)
       } catch {
-        toast.error('Could not move that document')
+        toast.error(t.moveFailed)
       }
     },
-    [docs, dragged, expanded, move, setExpanded],
+    [docs, dragged, expanded, move, setExpanded, t],
   )
 
   const dnd: TreeDnd = useMemo(
@@ -283,15 +287,15 @@ export function DocumentationView() {
   )
 
   const handleSave = useCallback(async () => {
-    if (await save()) toast.success('Saved')
-  }, [save])
+    if (await save()) toast.success(t.saved)
+  }, [save, t])
 
   const handleDelete = useCallback(async () => {
     if (!openDoc) return
-    if (!window.confirm(`Delete “${openDoc.title}”? Its history goes with it.`)) return
+    if (!window.confirm(t.deleteConfirm(openDoc.title))) return
     await remove(openDoc.id)
-    toast.success('Document deleted')
-  }, [openDoc, remove])
+    toast.success(t.documentDeleted)
+  }, [openDoc, remove, t])
 
   // Taking the homepage from another page is asked first; the first one is not.
   const applyHomepage = useCallback(
@@ -300,10 +304,10 @@ export function DocumentationView() {
       const ok = await setHomepage(id)
       setSettingHome(false)
       setHomepageConfirm(false)
-      if (ok) toast.success('Homepage set')
-      else toast.error('Could not set the homepage')
+      if (ok) toast.success(t.homepageSet)
+      else toast.error(t.homepageFailed)
     },
-    [setHomepage],
+    [setHomepage, t],
   )
 
   const handleSetHomepage = useCallback(() => {
@@ -327,13 +331,13 @@ export function DocumentationView() {
     setExporting(true)
     try {
       await downloadAllDocs()
-      toast.success('Documentation exported')
+      toast.success(t.exported)
     } catch {
-      toast.error('Could not export the documentation')
+      toast.error(t.exportFailed)
     } finally {
       setExporting(false)
     }
-  }, [])
+  }, [t])
 
   const handleRegenerate = useCallback(async () => {
     if (!openDoc) return
@@ -341,12 +345,12 @@ export function DocumentationView() {
     const ok = await regenerate(openDoc.id)
     setRegenerating(false)
     if (!ok) {
-      toast.error('Could not regenerate that document')
+      toast.error(t.regenerateFailed)
       return
     }
     setRegenerateOpen(false)
-    toast.success('Document regenerated — the old body is in its history')
-  }, [openDoc, regenerate])
+    toast.success(t.regenerated)
+  }, [openDoc, regenerate, t])
 
   const handleCancelUpdate = useCallback(() => {
     updateFlow.current++
@@ -363,7 +367,7 @@ export function DocumentationView() {
       (current.preview !== null && current.preview.preview_id !== review.preview_id)
     ) return
     if (result === 'failed') {
-      toast.error('Could not apply the update')
+      toast.error(t.applyFailed)
       return
     }
     if (result === 'stale') {
@@ -372,16 +376,16 @@ export function DocumentationView() {
       setUpdateOpen(true)
       await open(docId)
       if (flow !== updateFlow.current || useDocsStore.getState().openDoc?.id !== docId) return
-      toast.error('That preview was out of date — review the current document again')
+      toast.error(t.stalePreview)
       await openUpdatePreview()
       return
     }
     setUpdateOpen(false)
     clearResolutions()
-    toast.success(updateConfirmation(review), {
-      action: { label: 'View history', onClick: () => setHistoryOpen(true) },
+    toast.success(updateConfirmation(review, t), {
+      action: { label: t.viewHistory, onClick: () => setHistoryOpen(true) },
     })
-  }, [applyUpdate, clearResolutions, open, openUpdatePreview])
+  }, [applyUpdate, clearResolutions, open, openUpdatePreview, t])
 
   // The comparison only ever opens the review. Even an update with no conflict
   // waits for the Update button: nothing is written to a document unseen.
@@ -392,8 +396,8 @@ export function DocumentationView() {
     setUpdateOpen(true)
     const result = await openUpdatePreview()
     if (flow !== updateFlow.current || useDocsStore.getState().openDoc?.id !== docId) return
-    if (result === null) toast.error('Could not compare this document with the device')
-  }, [openDoc, openUpdatePreview])
+    if (result === null) toast.error(t.compareFailed)
+  }, [openDoc, openUpdatePreview, t])
 
   const handleApplyUpdate = useCallback(async () => {
     if (!openDoc || !preview) return
@@ -427,21 +431,21 @@ export function DocumentationView() {
     async (revisionId: string) => {
       if (!openDoc) return
       const revision = revisions.find((r) => r.id === revisionId)
-      const when = revision ? formatRelative(revision.saved_at) : 'that version'
-      if (!window.confirm(`Restore the version from ${when}? The current body is saved to the history first.`)) {
+      const when = revision ? formatRelative(revision.saved_at) : t.unknownVersion
+      if (!window.confirm(t.restoreConfirm(when))) {
         return
       }
       await restore(openDoc.id, revisionId)
-      toast.success('Version restored — the body it replaced is in the history')
+      toast.success(t.restored)
     },
-    [openDoc, restore, revisions],
+    [openDoc, restore, revisions, t],
   )
 
   const handleMigrate = useCallback(async () => {
     const created = await scaffold({ onlyWithNotes: true })
     await loadDocs()
-    toast.success(created === 1 ? '1 note became a document' : `${created} notes became documents`)
-  }, [loadDocs, scaffold])
+    toast.success(created === 1 ? t.oneNoteMigrated : t.notesMigrated(created))
+  }, [loadDocs, scaffold, t])
 
   // The read-only link to this documentation, when DOCS_VIEW_KEY is set. The
   // key is admin-only — the app asks the server for it rather than being told
@@ -484,10 +488,9 @@ export function DocumentationView() {
       <div className="flex flex-1 items-center justify-center p-8 text-center">
         <div className="max-w-md">
           <BookOpen className="mx-auto mb-3 opacity-40" size={28} />
-          <h2 className="mb-1 text-sm font-semibold">Documentation needs the backend</h2>
+          <h2 className="mb-1 text-sm font-semibold">{t.needsBackendTitle}</h2>
           <p className="text-xs text-muted-foreground">
-            Standalone mode keeps canvases in the browser and has nowhere to store documents or
-            search them. Run Homelable with its API to use this section.
+            {t.needsBackendBody}
           </p>
         </div>
       </div>
@@ -505,12 +508,12 @@ export function DocumentationView() {
           <Input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter documents"
-            aria-label="Filter documents"
+            placeholder={t.filterDocuments}
+            aria-label={t.filterDocuments}
             className="h-6 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0"
           />
           {filter && (
-            <Button size="icon-xs" variant="ghost" aria-label="Clear filter" onClick={() => setFilter('')}>
+            <Button size="icon-xs" variant="ghost" aria-label={t.clearFilter} onClick={() => setFilter('')}>
               <X />
             </Button>
           )}
@@ -518,7 +521,7 @@ export function DocumentationView() {
 
         <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
           <label htmlFor="docs-group-by" className="text-[10px] uppercase tracking-wide text-muted-foreground/70">
-            Group by
+            {t.groupBy}
           </label>
           <select
             id="docs-group-by"
@@ -528,7 +531,7 @@ export function DocumentationView() {
           >
             {GROUP_OPTIONS.map((option) => (
               <option key={option} value={option}>
-                {GROUP_BY_LABELS[option]}
+                {t.groupByLabels[option]}
               </option>
             ))}
           </select>
@@ -543,7 +546,7 @@ export function DocumentationView() {
               className="flex flex-1 cursor-pointer items-center gap-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50"
             >
               {libraryOpen ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
-              Library
+              {t.library}
             </button>
             <NewDocMenu
               placement="down"
@@ -555,8 +558,8 @@ export function DocumentationView() {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="New document"
-                  title="New document"
+                  aria-label={t.newDocument}
+                  title={t.newDocument}
                   data-tour="docs-new"
                 >
                   <FilePlus />
@@ -566,10 +569,10 @@ export function DocumentationView() {
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="New folder"
-              title="New folder"
+              aria-label={t.newFolder}
+              title={t.newFolder}
               onClick={async () => {
-                const title = window.prompt('Folder name')
+                const title = window.prompt(t.folderNamePrompt)
                 if (title?.trim()) await create({ title: title.trim(), kind: 'folder' })
               }}
             >
@@ -615,7 +618,7 @@ export function DocumentationView() {
               ))}
             {libraryOpen && libraryItems.length === 0 && (
               <p className="px-3 py-1 text-xs text-muted-foreground/60">
-                Nothing here yet — runbooks and overviews live in the Library.
+                {t.libraryEmpty}
               </p>
             )}
           </div>
@@ -624,7 +627,7 @@ export function DocumentationView() {
             data-tour="docs-devices"
             className="mt-3 px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/50"
           >
-            Devices
+            {t.devices}
           </p>
           <DocTreeGroups
             groups={deviceGroups}
@@ -641,12 +644,12 @@ export function DocumentationView() {
             size="xs"
             variant="ghost"
             className="cursor-pointer gap-1 px-1.5"
-            title="Download every document as a zip of Markdown files"
+            title={t.exportAllTitle}
             disabled={exporting || docs.length === 0}
             onClick={() => void handleExportAll()}
           >
             <Archive size={12} />
-            {exporting ? 'Exporting…' : 'Export all'}
+            {exporting ? t.exporting : t.exportAll}
           </Button>
           <GitSyncButton unsaved={dirty} subject="document" size="xs" className="gap-1 px-1.5" />
           {docsLink && (
@@ -654,20 +657,20 @@ export function DocumentationView() {
               size="xs"
               variant="ghost"
               className="cursor-pointer gap-1 px-1.5"
-              title="Copy the read-only link — anyone holding it reads every document"
+              title={t.shareLinkTitle}
               onClick={async () => {
-                if (await copyToClipboard(docsLink)) toast.success('Read-only link copied')
-                else toast.error('Could not copy the link')
+                if (await copyToClipboard(docsLink)) toast.success(t.linkCopied)
+                else toast.error(t.linkCopyFailed)
               }}
             >
               <Link2 size={12} />
-              Share link
+              {t.shareLink}
             </Button>
           )}
           {coverage && (
             <span
               className="ml-auto text-[10px] tabular-nums text-muted-foreground/70"
-              title={`${coverage.documented} of ${coverage.devices} devices documented · ${coverage.header_only} still only the generated header`}
+              title={t.coverageTitle(coverage.documented, coverage.devices, coverage.header_only)}
             >
               {coverage.documented}/{coverage.devices}
             </span>
@@ -678,7 +681,7 @@ export function DocumentationView() {
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the document tree"
+        aria-label={t.resizeTree}
         onMouseDown={() => {
           dragging.current = true
         }}
@@ -694,8 +697,7 @@ export function DocumentationView() {
           <div className="flex items-center gap-2 border-b border-border bg-primary/5 px-4 py-1.5 text-xs">
             <House size={13} className="shrink-0 text-primary" />
             <span className="text-muted-foreground">
-              You don&apos;t seem to have a homepage yet — create one, or open an existing page and
-              set it as the homepage.
+              {t.homepageBanner}
             </span>
             <Button
               size="xs"
@@ -703,13 +705,13 @@ export function DocumentationView() {
               className="ml-auto cursor-pointer"
               onClick={() => void handleCreateHomepage()}
             >
-              Create homepage
+              {t.createHomepage}
             </Button>
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Dismiss for two weeks"
-              title="Dismiss for two weeks"
+              aria-label={t.dismissTwoWeeks}
+              title={t.dismissTwoWeeks}
               className="cursor-pointer"
               onClick={() => {
                 dismissHomepageBanner()
@@ -724,13 +726,13 @@ export function DocumentationView() {
         {pendingDraft !== null && (
           <div className="flex items-center gap-2 border-b border-border bg-[var(--status-pending,#e3b341)]/10 px-4 py-1.5 text-xs">
             <span className="text-[var(--status-pending,#e3b341)]">
-              Unsaved changes from a previous session were found.
+              {t.pendingDraft}
             </span>
             <Button size="xs" variant="secondary" className="cursor-pointer" onClick={acceptPendingDraft}>
-              Restore them
+              {t.restoreThem}
             </Button>
             <Button size="xs" variant="ghost" className="cursor-pointer" onClick={discardPendingDraft}>
-              Discard
+              {t.discard}
             </Button>
           </div>
         )}
@@ -740,11 +742,10 @@ export function DocumentationView() {
             <div className="max-w-sm">
               <BookOpen className="mx-auto mb-3 opacity-30" size={26} />
               <p className="text-sm font-medium">
-                {loaded && docs.length === 0 ? 'Nothing is documented yet' : 'Pick a document'}
+                {loaded && docs.length === 0 ? t.nothingDocumented : t.pickDocument}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Selecting a device with no document creates one from its scanned facts, filled in
-                for you and yours to maintain from there.
+                {t.emptyHint}
               </p>
             </div>
           </div>

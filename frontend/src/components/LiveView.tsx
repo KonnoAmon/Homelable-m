@@ -32,12 +32,18 @@ import { computeCollapseInfo, rewireEdgesForCollapse } from '@/utils/collapseFil
 import { liveviewApi } from '@/api/client'
 import * as standaloneStorage from '@/utils/standaloneStorage'
 import type { NodeData, CustomStyleDef } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { entryMessages } from '@/i18n/entry'
+import { controlsMessages } from '@/i18n/controls'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
 
 type ViewState = 'loading' | 'disabled' | 'invalid-key' | 'no-key' | 'network-error' | 'ready'
 
 function LiveViewCanvas() {
+  const locale = useLocale()
+  const t = entryMessages[locale]
+  const controlsT = controlsMessages[locale]
   const { nodes, edges, loadCanvas, fitViewPending, clearFitViewPending } = useCanvasStore()
   const { fitView } = useReactFlow()
   const activeTheme = useThemeStore((s) => s.activeTheme)
@@ -123,22 +129,22 @@ function LiveViewCanvas() {
   if (viewState === 'loading') {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-background text-muted-foreground">
-        Loading…
+        {t.liveLoading}
       </div>
     )
   }
 
   if (viewState !== 'ready') {
     const messages: Record<Exclude<ViewState, 'loading' | 'ready'>, string> = {
-      disabled: 'Live view is disabled on this instance.',
-      'invalid-key': 'Invalid or expired live view key.',
-      'no-key': 'Missing key — use ?key=your-secret in the URL.',
-      'network-error': 'Could not reach the server. Check your connection.',
+      disabled: t.liveDisabled,
+      'invalid-key': t.liveInvalidKey,
+      'no-key': t.liveNoKey,
+      'network-error': t.liveNetworkError,
     }
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-background">
         <div className="text-center space-y-2">
-          <p className="text-destructive text-lg font-medium">Access Denied</p>
+          <p className="text-destructive text-lg font-medium">{t.accessDenied}</p>
           <p className="text-muted-foreground text-sm">{messages[viewState]}</p>
         </div>
       </div>
@@ -162,6 +168,7 @@ function LiveViewCanvas() {
         colorMode={theme.colors.reactFlowColorMode}
         connectionMode={ConnectionMode.Loose}
         onNodeClick={onNodeClick}
+        ariaLabelConfig={controlsT.ariaLabelConfig}
       >
         <Background
           variant={BackgroundVariant.Dots}

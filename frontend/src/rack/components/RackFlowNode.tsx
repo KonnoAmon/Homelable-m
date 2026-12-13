@@ -24,6 +24,8 @@ import {
 import { useRackStore, type PatchResult } from '../store'
 import { useRackPalette } from '../rackTheme'
 import { resolveDeviceStatus } from '../deviceStatus'
+import { rackViewMessages } from '@/i18n/rackView'
+import { getLocale } from '@/lib/locale'
 import { RACK_COLUMNS } from '@/types'
 import { Faceplate } from './Faceplate'
 import { endDrag, getDragPayload, parseDragPayload, startDrag } from './dragPayload'
@@ -38,7 +40,9 @@ interface DropPreview {
 
 /** A patch the store turned down used to vanish without a word. */
 function reportPatch(result: PatchResult) {
-  if (result === 'refused') toast.error('That port is already patched — unplug a cable first')
+  if (result === 'refused') {
+    toast.error(rackViewMessages[getLocale()].portAlreadyPatched)
+  }
 }
 
 export function RackFlowNode({ id }: NodeProps) {

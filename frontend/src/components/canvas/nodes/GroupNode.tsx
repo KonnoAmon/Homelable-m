@@ -5,8 +5,13 @@ import { useCanvasStore } from '@/stores/canvasStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { STATUS_COLORS, type NodeData } from '@/types'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
+import { nodeStatusLabel } from '@/i18n/nodeTypes'
 
 export function GroupNode({ id, data, selected }: NodeProps<Node<NodeData>>) {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const { nodes, updateNode, snapshotHistory, toggleNodeCollapsed } = useCanvasStore()
   const isCollapsed = data.collapsed ?? false
   const activeTheme = useThemeStore((s) => s.activeTheme)
@@ -125,15 +130,16 @@ export function GroupNode({ id, data, selected }: NodeProps<Node<NodeData>>) {
 
           {editing ? (
             <>
-              <button className="nodrag" onClick={handleRename} style={{ color: '#39d353', background: 'none', border: 'none', cursor: 'pointer', padding: 1 }}><Check size={11} /></button>
-              <button className="nodrag" onClick={() => { setLabelDraft(data.label); setEditing(false) }} style={{ color: '#f85149', background: 'none', border: 'none', cursor: 'pointer', padding: 1 }}><X size={11} /></button>
+              <button className="nodrag" onClick={handleRename} aria-label={t.saveRename} style={{ color: '#39d353', background: 'none', border: 'none', cursor: 'pointer', padding: 1 }}><Check size={11} /></button>
+              <button className="nodrag" onClick={() => { setLabelDraft(data.label); setEditing(false) }} aria-label={t.cancelRename} style={{ color: '#f85149', background: 'none', border: 'none', cursor: 'pointer', padding: 1 }}><X size={11} /></button>
             </>
           ) : (
             <button
               className="nodrag"
               onClick={() => { setLabelDraft(data.label); setEditing(true) }}
               style={{ color: '#8b949e', background: 'none', border: 'none', cursor: 'pointer', padding: 1, opacity: selected ? 1 : 0 }}
-              title="Rename group"
+              title={t.renameGroup}
+              aria-label={t.renameGroup}
             >
               <Pencil size={10} />
             </button>
@@ -144,7 +150,8 @@ export function GroupNode({ id, data, selected }: NodeProps<Node<NodeData>>) {
             <button
               className="nodrag"
               onClick={(e) => { e.stopPropagation(); toggleNodeCollapsed(id) }}
-              title={isCollapsed ? `Show ${children.length} hidden items` : `Hide ${children.length} items`}
+              title={isCollapsed ? t.showHiddenItems(children.length) : t.hideItems(children.length)}
+              aria-label={isCollapsed ? t.showHiddenItems(children.length) : t.hideItems(children.length)}
               style={{
                 color: '#00d4ff',
                 background: 'none',
@@ -164,9 +171,9 @@ export function GroupNode({ id, data, selected }: NodeProps<Node<NodeData>>) {
           {/* Status summary */}
           {children.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, flexShrink: 0, marginLeft: 4 }}>
-              {onlineCount > 0 && <span style={{ color: STATUS_COLORS.online }}>● {onlineCount}</span>}
-              {offlineCount > 0 && <span style={{ color: STATUS_COLORS.offline }}>● {offlineCount}</span>}
-              {unknownCount > 0 && <span style={{ color: STATUS_COLORS.unknown }}>● {unknownCount}</span>}
+              {onlineCount > 0 && <span title={nodeStatusLabel('online', locale)} style={{ color: STATUS_COLORS.online }}>● {onlineCount}</span>}
+              {offlineCount > 0 && <span title={nodeStatusLabel('offline', locale)} style={{ color: STATUS_COLORS.offline }}>● {offlineCount}</span>}
+              {unknownCount > 0 && <span title={nodeStatusLabel('unknown', locale)} style={{ color: STATUS_COLORS.unknown }}>● {unknownCount}</span>}
             </div>
           )}
         </div>

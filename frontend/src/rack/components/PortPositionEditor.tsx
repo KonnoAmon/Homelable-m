@@ -15,6 +15,8 @@ import { clampPort, snapThreshold, snapToPeers } from '../portLayout'
 import { useRackPalette } from '../rackTheme'
 import { RACK_COLUMNS, type DeviceStatus, type Port } from '@/types'
 import { isTypingTarget } from '@/utils/keyboard'
+import { useLocale } from '@/lib/locale'
+import { rackPortsMessages } from '@/i18n/rackPorts'
 
 /** Default width of a full-width (12-column) plate in the editor. */
 const EDITOR_FULL_WIDTH = 660
@@ -89,6 +91,8 @@ export function PortPositionEditor({
   onChange,
 }: Props) {
   const palette = useRackPalette()
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
   const plateRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [measured, setMeasured] = useState<number | null>(null)
@@ -192,7 +196,7 @@ export function PortPositionEditor({
         <div className="flex items-center gap-1 self-end text-[11px] text-muted-foreground">
           <button
             type="button"
-            aria-label="Zoom out"
+            aria-label={t.zoomOut}
             disabled={zoomStep === 0}
             onClick={() => setZoomStep((z) => Math.max(0, z - 1))}
             className="rounded p-1 hover:bg-secondary hover:text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-default"
@@ -204,7 +208,7 @@ export function PortPositionEditor({
           </span>
           <button
             type="button"
-            aria-label="Zoom in"
+            aria-label={t.zoomIn}
             disabled={zoomStep === EDITOR_ZOOM_STEPS.length - 1}
             onClick={() => setZoomStep((z) => Math.min(EDITOR_ZOOM_STEPS.length - 1, z + 1))}
             className="rounded p-1 hover:bg-secondary hover:text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-default"
@@ -265,7 +269,7 @@ export function PortPositionEditor({
                 <button
                   key={port.id}
                   type="button"
-                  aria-label={`Move port ${port.label}`}
+                  aria-label={t.movePort(port.label)}
                   data-port-handle={port.id}
                   className="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border text-[8px] active:cursor-grabbing"
                   style={{
@@ -291,10 +295,7 @@ export function PortPositionEditor({
       </div>
 
       {interactive && (
-        <p className="text-[11px] text-muted-foreground">
-          Drag a port to place it, or nudge the selected one with the arrow keys. Ports snap to the
-          row or column of their neighbours.
-        </p>
+        <p className="text-[11px] text-muted-foreground">{t.placementHint}</p>
       )}
     </div>
   )

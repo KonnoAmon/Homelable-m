@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Button } from '@/components/ui/button'
 import type { InventoryEntry } from '@/types'
 import { deviceName, factCount, suggestWinner } from '@/utils/mergeWinner'
+import { useLocale } from '@/lib/locale'
+import { inventoryListsMessages } from '@/i18n/inventoryLists'
 
 const ACCENT = '#00d4ff'
 
@@ -35,6 +37,7 @@ export function MergeDevicesModal({ open, devices, onCancel, onConfirm, busy = f
   // choice held over from a previous selection — a row that no longer exists —
   // falls back to the suggestion instead of pointing at nothing.
   const [picked, setPicked] = useState<string | undefined>(undefined)
+  const t = inventoryListsMessages[useLocale()]
 
   if (devices.length < 2) return null
 
@@ -47,14 +50,13 @@ export function MergeDevicesModal({ open, devices, onCancel, onConfirm, busy = f
         <DialogHeader>
           <DialogTitle className="text-foreground flex items-center gap-2">
             <Merge size={16} style={{ color: ACCENT }} />
-            Merge {devices.length} devices into one
+            {t.mergeTitle(devices.length)}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-3 py-1">
           <p className="text-xs text-muted-foreground">
-            Keep which row? The others fold into it — their facts fill its gaps, and every
-            canvas node, rack mount and document they own moves across.
+            {t.mergeIntro}
           </p>
 
           <div className="max-h-[50vh] overflow-y-auto space-y-1.5">
@@ -86,11 +88,11 @@ export function MergeDevicesModal({ open, devices, onCancel, onConfirm, busy = f
                     )}
                   </span>
                   <span className="block text-[11px] text-muted-foreground font-mono break-all">
-                    {[d.ip, d.mac, d.ieee_address].filter(Boolean).join(' · ') || 'no address'}
+                    {[d.ip, d.mac, d.ieee_address].filter(Boolean).join(' · ') || t.noAddress}
                   </span>
                   <span className="block text-[11px] text-muted-foreground">
-                    {factCount(d)} fact{factCount(d) !== 1 ? 's' : ''}
-                    {d.services?.length ? ` · ${d.services.length} service${d.services.length !== 1 ? 's' : ''}` : ''}
+                    {t.factCount(factCount(d))}
+                    {d.services?.length ? ` · ${t.serviceCount(d.services.length)}` : ''}
                   </span>
                 </span>
               </label>
@@ -99,14 +101,14 @@ export function MergeDevicesModal({ open, devices, onCancel, onConfirm, busy = f
 
           <p className="text-[11px] text-muted-foreground">
             {winner
-              ? `Merging cannot be undone. ${devices.length - 1} row${devices.length - 1 !== 1 ? 's' : ''} will be deleted once their facts and links are on ${deviceName(winner)}.`
-              : 'Pick the row to keep.'}
+              ? t.mergeWarning(devices.length - 1, deviceName(winner))
+              : t.pickRow}
           </p>
         </div>
 
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             size="sm"
@@ -114,7 +116,7 @@ export function MergeDevicesModal({ open, devices, onCancel, onConfirm, busy = f
             disabled={!winnerId || busy}
             style={{ backgroundColor: `${ACCENT}33`, color: ACCENT }}
           >
-            {busy ? 'Merging…' : `Merge into ${winner ? deviceName(winner) : 'this row'}`}
+            {busy ? t.merging : t.mergeInto(winner ? deviceName(winner) : null)}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -5,25 +5,27 @@ import { useCanvasStore } from '@/stores/canvasStore'
 import { useRackStore } from '@/rack/store'
 import { useDesignStore } from '@/stores/designStore'
 import { formatRelative } from '@/utils/timeFormat'
+import { useLocale } from '@/lib/locale'
+import { preferencesMessages } from '@/i18n/preferences'
 import type { GitSyncLast } from '@/api/client'
 
 const ACCENT = '#00d4ff'
 
-const AUTH_LABELS = { token: 'HTTPS token', ssh: 'SSH key', none: 'none' } as const
-
 function LastSync({ last }: { last: GitSyncLast }) {
+  const locale = useLocale()
+  const t = preferencesMessages[locale]
+  const when = formatRelative(last.at, Date.now(), locale)
   if (last.status === 'failed') {
     return (
       <p className="text-[10px] text-destructive leading-tight break-words" role="status">
-        Last sync failed {formatRelative(last.at)}: {last.error}
+        {t.lastSyncFailed(when, last.error ?? '')}
       </p>
     )
   }
   const sha = last.commit ? last.commit.slice(0, 7) : null
   return (
     <p className="text-[10px] text-muted-foreground leading-tight" role="status">
-      Last sync {formatRelative(last.at)} —{' '}
-      {last.status === 'pushed' ? `pushed ${last.files_changed} file(s)` : 'already up to date'}
+      {last.status === 'pushed' ? t.lastSyncPushed(when, last.files_changed) : t.lastSyncUpToDate(when)}
       {sha && <> · <span className="font-mono">{sha}</span></>}
     </p>
   )
@@ -34,6 +36,8 @@ function LastSync({ last }: { last: GitSyncLast }) {
  * connection itself is env-only, so there is nothing to edit here.
  */
 export function GitSyncSettings() {
+  const locale = useLocale()
+  const t = preferencesMessages[locale]
   const status = useGitSyncStore((s) => s.status)
   const syncing = useGitSyncStore((s) => s.syncing)
   const load = useGitSyncStore((s) => s.load)
@@ -47,24 +51,23 @@ export function GitSyncSettings() {
 
   return (
     <div className="pt-3 border-t border-border space-y-2">
-      <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Git sync</span>
+      <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{t.gitSyncTitle}</span>
       {!status?.configured ? (
         <p className="text-[10px] text-warning leading-tight">
-          No repository configured. Set <span className="font-mono">GIT_SYNC_REPO_URL</span> (and{' '}
-          <span className="font-mono">GIT_SYNC_TOKEN</span> or <span className="font-mono">GIT_SYNC_SSH_KEY</span>)
-          in the server .env to push the documentation and every diagram to git.
+          {t.gitNoRepoPrefix}<span className="font-mono">GIT_SYNC_REPO_URL</span>{t.gitNoRepoAnd}
+          <span className="font-mono">GIT_SYNC_TOKEN</span>{t.gitNoRepoOr}<span className="font-mono">GIT_SYNC_SSH_KEY</span>{t.gitNoRepoSuffix}
         </p>
       ) : (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" aria-label="Git sync target">
-            <dt className="text-muted-foreground">Repository</dt>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs" aria-label={t.gitSyncTarget}>
+            <dt className="text-muted-foreground">{t.repository}</dt>
             <dd className="font-mono text-foreground break-all">{status.repo_url}</dd>
-            <dt className="text-muted-foreground">Branch</dt>
+            <dt className="text-muted-foreground">{t.branch}</dt>
             <dd className="font-mono text-foreground">{status.branch}</dd>
-            <dt className="text-muted-foreground">Folder</dt>
-            <dd className="font-mono text-foreground">{status.path || '/ (repository root)'}</dd>
-            <dt className="text-muted-foreground">Auth</dt>
-            <dd className="text-foreground">{AUTH_LABELS[status.auth ?? 'none']}</dd>
+            <dt className="text-muted-foreground">{t.folder}</dt>
+            <dd className="font-mono text-foreground">{status.path || t.repoRoot}</dd>
+            <dt className="text-muted-foreground">{t.auth}</dt>
+            <dd className="text-foreground">{t.authLabels[status.auth ?? 'none']}</dd>
           </dl>
           {status.last && <LastSync last={status.last} />}
           <div className="flex items-center gap-2 pt-1">
@@ -75,10 +78,10 @@ export function GitSyncSettings() {
               className="h-7 text-xs"
               style={{ borderColor: ACCENT, color: ACCENT }}
             >
-              {syncing || status.running ? 'Syncing…' : 'Sync now'}
+              {syncing || status.running ? t.syncing : t.syncNow}
             </Button>
             <span className="text-[10px] text-muted-foreground leading-tight">
-              Pushes what is saved: README (first sync only), Documentation/ and Diagrams/.
+              {t.syncHint}
             </span>
           </div>
         </>

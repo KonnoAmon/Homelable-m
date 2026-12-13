@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, RefreshCw, X } from 'lucide-react'
 
+import { docPagesMessages } from '@/i18n/docPages'
+import { useLocale } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 import { diffLines, diffStat } from '../diff'
 
@@ -61,6 +63,7 @@ export function UpdateFromDeviceModal({
   docs,
   devices,
 }: Props) {
+  const t = docPagesMessages[useLocale()].update
   // Keep the last successful comparison mounted while a refresh is pending or
   // has failed, so a transport error does not blank the review. `preview`, not
   // this retained copy, remains the authority for enabling Apply.
@@ -99,11 +102,10 @@ export function UpdateFromDeviceModal({
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2 text-foreground">
             <RefreshCw size={16} className="text-[var(--status-online,#39d353)]" />
-            Update "{docTitle}" from the device
+            {t.title(docTitle)}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            The document is compared against the device's current facts. Nothing is saved until
-            you review it and press Update.
+            {t.description}
           </DialogDescription>
         </DialogHeader>
 
@@ -112,13 +114,13 @@ export function UpdateFromDeviceModal({
             {loading ? (
               <>
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
-                <p className="text-xs text-muted-foreground">Comparing with the device…</p>
+                <p className="text-xs text-muted-foreground">{t.comparing}</p>
               </>
             ) : (
               <>
-                <p className="text-xs text-muted-foreground">Could not compare this document with the device.</p>
+                <p className="text-xs text-muted-foreground">{t.compareFailed}</p>
                 <Button size="sm" variant="secondary" onClick={onPreview} className="cursor-pointer">
-                  Try again
+                  {t.tryAgain}
                 </Button>
               </>
             )}
@@ -129,9 +131,9 @@ export function UpdateFromDeviceModal({
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             {preview === null && !loading && (
               <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                <span>Could not refresh this comparison. Review your text, then try again.</span>
+                <span>{t.refreshFailed}</span>
                 <Button size="sm" variant="secondary" onClick={onPreview} className="shrink-0 cursor-pointer">
-                  Try again
+                  {t.tryAgain}
                 </Button>
               </div>
             )}
@@ -148,12 +150,12 @@ export function UpdateFromDeviceModal({
             )}
 
             {conflicts.length > 0 && (
-              <section aria-label="Conflicts to resolve" className="mt-3">
+              <section aria-label={t.conflictsAria} className="mt-3">
                 <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
                   <AlertTriangle size={11} className="text-[var(--status-pending,#e3b341)]" />
                   {pending.length > 0
-                    ? 'You changed this, and the device changed it too — decide which wins'
-                    : 'Settled — pick a row again to revise it'}
+                    ? t.conflictsPending
+                    : t.conflictsSettled}
                 </p>
                 <div className="space-y-2">
                   {conflicts.map((change) => (
@@ -172,9 +174,9 @@ export function UpdateFromDeviceModal({
 
             {/* The merged body, always the server's own merge with the current
                 resolutions folded in. */}
-            <section aria-label="Merged result" className="mt-3">
+            <section aria-label={t.mergedAria} className="mt-3">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-                {hasAnythingToApply ? 'Result' : 'Nothing to change'}
+                {hasAnythingToApply ? t.result : t.nothingToChange}
               </p>
               {hasAnythingToApply ? (
                 <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-background/60 px-4 py-3">
@@ -187,7 +189,7 @@ export function UpdateFromDeviceModal({
                 </div>
               ) : (
                 <p className="rounded-md border border-border bg-background/60 px-3 py-2.5 text-xs text-muted-foreground">
-                  The document already matches the device.
+                  {t.alreadyMatches}
                 </p>
               )}
             </section>
@@ -196,14 +198,14 @@ export function UpdateFromDeviceModal({
 
         <DialogFooter className="shrink-0 gap-2">
           <Button variant="ghost" onClick={cancel} disabled={loading}>
-            Cancel
+            {t.cancel}
           </Button>
           {previewReady && !hasAnythingToApply && (
             // The body already matches, but the document still reads as
             // drifted until the device's facts are recorded as reviewed —
             // closing without that would leave the badge on forever.
             <Button variant="secondary" onClick={onApply} className="cursor-pointer" disabled={loading}>
-              Mark as up to date
+              {t.markUpToDate}
             </Button>
           )}
           {previewReady && hasAnythingToApply && (
@@ -214,17 +216,17 @@ export function UpdateFromDeviceModal({
             >
               {loading ? (
                 <>
-                  <Loader2 size={13} className="animate-spin" /> Working…
+                  <Loader2 size={13} className="animate-spin" /> {t.working}
                 </>
               ) : pending.length > 0 ? (
                 <>
                   <RefreshCw size={13} />
-                  Resolve {pending.length} more
+                  {t.resolveMore(pending.length)}
                 </>
               ) : (
                 <>
                   <RefreshCw size={13} />
-                  Update the document
+                  {t.updateDocument}
                 </>
               )}
             </Button>
@@ -235,13 +237,14 @@ export function UpdateFromDeviceModal({
   )
 }
 
-const CHOICES: { choice: ResolutionItem['choice']; label: string }[] = [
-  { choice: 'keep', label: 'Keep actual documentation' },
-  { choice: 'device', label: 'Take new device information' },
+const CHOICES: { choice: ResolutionItem['choice']; labelKey: 'keepDocumentation' | 'takeDevice' }[] = [
+  { choice: 'keep', labelKey: 'keepDocumentation' },
+  { choice: 'device', labelKey: 'takeDevice' },
 ]
 
 /** Mark the changed run while leaving the matching context easy to scan. */
 function FieldValue({ value, other, accent }: { value: string; other: string; accent: 'document' | 'device' }) {
+  const t = docPagesMessages[useLocale()].update
   let start = 0
   while (start < value.length && start < other.length && value[start] === other[start]) start++
 
@@ -273,7 +276,7 @@ function FieldValue({ value, other, accent }: { value: string; other: string; ac
         </mark>
       )}
       {after}
-      {!value && <mark className="rounded bg-[var(--status-offline,#f85149)]/20 px-0.5 text-muted-foreground">removed</mark>}
+      {!value && <mark className="rounded bg-[var(--status-offline,#f85149)]/20 px-0.5 text-muted-foreground">{t.removed}</mark>}
     </p>
   )
 }
@@ -389,6 +392,7 @@ function ConflictRow({
   devices: LinkableDevice[]
   resolved?: ResolutionItem
 }) {
+  const t = docPagesMessages[useLocale()].update
   const [choice, setChoice] = useState<ResolutionItem['choice'] | null>(resolved?.choice ?? null)
   const [previousResolved, setPreviousResolved] = useState(resolved)
 
@@ -421,14 +425,14 @@ function ConflictRow({
 
       <div className="mt-2 grid gap-2 md:grid-cols-2">
         <VersionPanel
-          label="Your documentation"
+          label={t.yourDocumentation}
           value={change.documented}
           kind={change.kind}
           otherValue={change.device}
           accent="document"
         />
         <VersionPanel
-          label="Latest device information"
+          label={t.latestDevice}
           value={change.device}
           kind={change.kind}
           otherValue={change.documented}
@@ -438,7 +442,7 @@ function ConflictRow({
 
       {carriesData(change.previous) && change.previous !== change.documented && change.previous !== change.device && (
         <details className="mt-2 text-xs">
-          <summary className="cursor-pointer text-muted-foreground">Show previous shared value</summary>
+          <summary className="cursor-pointer text-muted-foreground">{t.showPrevious}</summary>
           <div className="mt-1 rounded border border-border bg-muted/20 px-2.5 py-2">
             {change.kind === 'field' ? (
               <p className="font-mono break-words text-foreground">{change.previous}</p>
@@ -450,30 +454,33 @@ function ConflictRow({
       )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-        {CHOICES.map(({ choice: value, label }) => (
-          <label key={value} className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="radio"
-              name={`resolve-${change.id}`}
-              checked={choice === value}
-              onChange={() => pick(value)}
-              className="cursor-pointer accent-[var(--status-online,#39d353)]"
-            />
-            {value === 'device' && change.device ? (
-              <>
-                <RefreshCw size={11} />
-                {label}
-              </>
-            ) : value === 'device' ? (
-              <>
-                <X size={11} />
-                Remove it
-              </>
-            ) : (
-              label
-            )}
-          </label>
-        ))}
+        {CHOICES.map(({ choice: value, labelKey }) => {
+          const label = t[labelKey]
+          return (
+            <label key={value} className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="radio"
+                name={`resolve-${change.id}`}
+                checked={choice === value}
+                onChange={() => pick(value)}
+                className="cursor-pointer accent-[var(--status-online,#39d353)]"
+              />
+              {value === 'device' && change.device ? (
+                <>
+                  <RefreshCw size={11} />
+                  {label}
+                </>
+              ) : value === 'device' ? (
+                <>
+                  <X size={11} />
+                  {t.removeIt}
+                </>
+              ) : (
+                label
+              )}
+            </label>
+          )
+        })}
       </div>
     </div>
   )

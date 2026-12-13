@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale } from '@/lib/locale'
+import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import { resolveServerPath } from '@/utils/basePath'
 
 interface ResizeState {
@@ -24,6 +26,8 @@ interface ResizeState {
  * plan opens its edit modal.
  */
 export function FloorMapLayer() {
+  const locale = useLocale()
+  const t = canvasExtrasMessages[locale]
   const floorMap = useCanvasStore((s) => s.floorMap)
   const updateFloorMap = useCanvasStore((s) => s.updateFloorMap)
   const requestFloorMapEdit = useCanvasStore((s) => s.requestFloorMapEdit)
@@ -154,7 +158,7 @@ export function FloorMapLayer() {
       >
         <img
           src={resolveServerPath(imageData)}
-          alt="Floor plan"
+          alt={t.floorPlanAlt}
           draggable={false}
           style={{
             width: '100%',

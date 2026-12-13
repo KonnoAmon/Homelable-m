@@ -1,6 +1,8 @@
 import { GitBranch, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useLocale } from '@/lib/locale'
+import { preferencesMessages } from '@/i18n/preferences'
 import { useGitSyncStore, type SyncSubject } from '@/stores/gitSyncStore'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
@@ -21,6 +23,8 @@ interface GitSyncButtonProps {
  * while a sync runs — this tab's, or one the server reports from elsewhere.
  */
 export function GitSyncButton({ unsaved, subject, size = 'sm', className }: GitSyncButtonProps) {
+  const locale = useLocale()
+  const t = preferencesMessages[locale]
   const configured = useGitSyncStore((s) => s.status?.configured === true)
   const running = useGitSyncStore((s) => s.syncing || s.status?.running === true)
   const sync = useGitSyncStore((s) => s.sync)
@@ -34,10 +38,10 @@ export function GitSyncButton({ unsaved, subject, size = 'sm', className }: GitS
       className={cn('cursor-pointer gap-1.5 disabled:opacity-50', className)}
       onClick={() => { void sync(subject ? { unsaved, subject } : { unsaved }) }}
       disabled={running}
-      title="Push the documentation and every diagram to git"
+      title={t.gitButtonTitle}
     >
       {running ? <Loader2 size={iconSize} className="animate-spin" /> : <GitBranch size={iconSize} />}
-      {running ? 'Syncing…' : 'Sync'}
+      {running ? t.syncing : t.gitButtonSync}
     </Button>
   )
 }

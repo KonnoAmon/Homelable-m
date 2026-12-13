@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { countPorts, isValidPortSpec, FULL_PORT_RANGE } from '@/utils/portSpec'
+import { useLocale } from '@/lib/locale'
+import { historyLabelsMessages } from '@/i18n/historyLabels'
 import modalStyles from './modal-interactive.module.css'
 
 const PRESETS: Array<{ label: string; spec: string }> = [
@@ -29,6 +31,8 @@ interface DeepScanModalProps {
 }
 
 export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalProps) {
+  const locale = useLocale()
+  const t = historyLabelsMessages[locale]
   // Prefilled with the full range. The caller mounts this only while it is
   // open, so a previous narrow spec never becomes the next scan's default.
   const [spec, setSpec] = useState(FULL_PORT_RANGE)
@@ -50,14 +54,14 @@ export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalP
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <Radar size={15} className="text-primary" />
-            Deep scan{target ? ` — ${target}` : ''}
+            {t.deepScanTitle(target)}
           </DialogTitle>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="deep-scan-ports" className="text-xs text-muted-foreground">
-              Port range
+              {t.portRange}
             </Label>
             <Input
               id="deep-scan-ports"
@@ -71,11 +75,11 @@ export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalP
             />
             <div className="flex items-center justify-between gap-2 text-[10px]">
               <span className="text-muted-foreground">
-                A port, a range, or a comma list — <span className="font-mono">80,443,8000-9000</span>
+                {t.portHintPrefix}<span className="font-mono">80,443,8000-9000</span>
               </span>
               {trimmed !== '' && (
                 <span className={valid ? 'text-muted-foreground shrink-0' : 'text-destructive shrink-0'}>
-                  {valid ? `${total.toLocaleString('en-US')} ports` : 'Invalid range'}
+                  {valid ? t.ports(total) : t.invalidRange}
                 </span>
               )}
             </div>
@@ -93,14 +97,13 @@ export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalP
                     : 'border-border text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {preset.label}
+                {t.presetLabel(preset.label)}
               </button>
             ))}
           </div>
 
           <p className="text-[10px] text-muted-foreground">
-            Scanning runs in the background — the whole range takes several minutes. Found services are
-            merged into the device; nothing already recorded is removed.
+            {t.deepScanNote}
           </p>
 
           <div className="flex justify-end gap-2 pt-1">
@@ -111,7 +114,7 @@ export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalP
               className={`cursor-pointer ${modalStyles['modal-cancel-hover']}`}
               onClick={onClose}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="submit"
@@ -120,7 +123,7 @@ export function DeepScanModal({ open, target, onClose, onStart }: DeepScanModalP
               data-testid="deep-scan-start"
               className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Start scan
+              {t.startScan}
             </Button>
           </div>
         </form>

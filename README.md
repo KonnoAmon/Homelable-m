@@ -17,14 +17,14 @@ npm run dev:demo
 
 打开 [本地画布](http://127.0.0.1:5178/)。首次进入时可看到 5 台示例设备和 3 个容器。拖动“应用服务器”，点击 **保存（Save）**，刷新后检查布局。新建空白画布后可点击 **导入（Import）** 导入自己的清单。
 
-- 中文浏览器首次打开时使用简体中文。点击侧栏的 **English** 或 **简体中文** 即可切换，刷新后保留选择。[已翻译范围](docs/homelable-m.md#简体中文支持) 包括画布工具栏、侧栏和画布管理，部分弹窗仍为英文。
+- 中文浏览器首次打开时使用简体中文。点击侧栏的 **English** 或 **简体中文** 即可切换，刷新后保留选择。[已翻译范围](docs/homelable-m.md#简体中文支持) 覆盖画布与设备操作、节点/区域/文本/连线的新建编辑与详情、YAML 校验、设置、登录、设备清单、集成导入、文档、实时视图（Live View）、引导/快捷键和机架等主要界面。切换语言不翻译用户与设备数据、已有文档正文、品牌型号、示例数据与清单及第三方或后端原始错误，也不改变数据结构。扩展页面和极端错误提示尚未逐项复核。
 - 演示数据只保存在当前浏览器。**导出（Export）** 导出拓扑和设备字段，手动坐标通过 **保存（Save）** 保存。
 - 当前按同一画布内的名称去重。同名条目会跳过。通用 Docker 主机自动同步仍在规划中。
 - 运行本项目的修改版请使用本仓库源码。原项目的安装脚本和预构建镜像指向上游版本。
 
 ## 来源与许可
 
-[KonnoAmon/Homelable-m](https://github.com/KonnoAmon/Homelable-m) 是基于 [Pouzor/homelable v3.8.0](https://github.com/Pouzor/homelable/tree/v3.8.0) 独立维护的 Fork。此分支新增离线清单演示、Docker 容器嵌套排版、增量导入布局保护和操作系统字段的 YAML 往返支持。
+[KonnoAmon/Homelable-m](https://github.com/KonnoAmon/Homelable-m) 是基于 [Pouzor/homelable v3.8.0](https://github.com/Pouzor/homelable/tree/v3.8.0) 独立维护的 Fork。此分支新增离线清单演示、Docker 容器嵌套排版、增量导入布局保护、操作系统字段的 YAML 往返支持，以及可在浏览器中切换的简体中文界面。
 
 原项目版权归属 **Copyright (c) 2026 Remy Jardinet**。本项目及本分支修改沿用 [MIT License](LICENSE)。分发软件副本或其实质部分时，请一并保留原版权声明与完整许可文本。第三方依赖和素材遵循各自的许可。
 

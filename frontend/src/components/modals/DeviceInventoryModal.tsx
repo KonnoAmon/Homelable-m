@@ -28,6 +28,9 @@ import { isTypingTarget } from '@/utils/keyboard'
 import { ProxmoxApproveModal, type ProxmoxApproveChoice, type GuestHostSource } from '@/components/modals/ProxmoxApproveModal'
 import { MergeDevicesModal } from '@/components/modals/MergeDevicesModal'
 import { layoutProxmoxContainers, measureProxmoxContainers } from '@/utils/proxmoxContainerLayout'
+import { getLocale, useLocale } from '@/lib/locale'
+import { inventoryMessages } from '@/i18n/inventory'
+import { nodeTypeLabel } from '@/i18n/nodeTypes'
 
 interface DeviceInventoryModalProps {
   open: boolean
@@ -162,6 +165,8 @@ function injectAutoEdges(edges: AutoEdge[] | undefined) {
 }
 
 export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus = 'pending', demoDevices, onPick, initialRackableOnly = false, onOpenDocumentation }: DeviceInventoryModalProps) {
+  const locale = useLocale()
+  const t = inventoryMessages[locale]
   const [devices, setDevices] = useState<InventoryEntry[]>([])
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<InventoryEntry | null>(null)
@@ -208,7 +213,8 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       const res = statusFilter === 'pending' ? await scanApi.pending() : await scanApi.hidden()
       setDevices(res.data)
     } catch {
-      toast.error(`Failed to load ${statusFilter} devices`)
+      const msgs = inventoryMessages[getLocale()]
+      toast.error(msgs.loadFailed(msgs.status[statusFilter]))
     } finally {
       setLoading(false)
     }
@@ -305,9 +311,9 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
     try {
       await scanApi.restore(device.id)
       setDevices((prev) => prev.filter((d) => d.id !== device.id))
-      toast.success(`Restored ${deviceLabel(device)}`)
+      toast.success(t.restoredOne(deviceLabel(device)))
     } catch {
-      toast.error('Failed to restore device')
+      toast.error(t.restoreFailed)
     }
   }
 
@@ -318,9 +324,9 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       const res = await scanApi.bulkRestore(ids)
       setDevices((prev) => prev.filter((d) => !ids.includes(d.id)))
       setSelectedIds(new Set())
-      toast.success(`Restored ${res.data.restored} device${res.data.restored !== 1 ? 's' : ''}`)
+      toast.success(t.restoredCount(res.data.restored))
     } catch {
-      toast.error('Failed to bulk restore devices')
+      toast.error(t.bulkRestoreFailed)
     }
   }
 
@@ -350,18 +356,18 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
         )
         setDevices((prev) => prev.filter((d) => !removedIds.has(d.id)))
         setSelectedIds(new Set())
-        if (failed > 0) toast.error(`Removed ${removedIds.size}, ${failed} failed`)
-        else toast.success(`Removed ${removedIds.size} device${removedIds.size !== 1 ? 's' : ''}`)
+        if (failed > 0) toast.error(t.removedSome(removedIds.size, failed))
+        else toast.success(t.removedCount(removedIds.size))
       } else {
         // Clears only pending rows server-side; approved/on-canvas devices stay,
         // so reload rather than blanking the whole inventory.
         await scanApi.clearPending()
         setSelectedIds(new Set())
         await load()
-        toast.success('Pending devices cleared')
+        toast.success(t.pendingCleared)
       }
     } catch {
-      toast.error('Failed to clear pending devices')
+      toast.error(t.clearFailed)
     }
   }
 
@@ -371,7 +377,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
     // Rack gear documents a mount, not a host: it stays out of logical canvases.
     // The backend refuses it too — this is the friendly half of the guard.
     if (isRackDevice(device)) {
-      toast.error('Rack devices belong to a rack canvas, not a logical one')
+      toast.error(t.rackNotLogical)
       return
     }
     const fallbackLabel = deviceLabel(device)
@@ -409,8 +415,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
         },
       })
       injectAutoEdges(res.data.edges)
-      const extra = res.data.edges_created > 0 ? ` (+${res.data.edges_created} link${res.data.edges_created !== 1 ? 's' : ''})` : ''
-      toast.success(`Put ${nodeData.label} in the canvas${extra}`)
+      toast.success(t.putOneInCanvas(nodeData.label, res.data.edges_created))
       // Keep the row (now on-canvas, shown with an "In N canvas" badge); reload
       // for a fresh canvas_count rather than dropping it until reopen.
       setSelected(null)
@@ -427,7 +432,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
         setDupPrompt({ device, conflict })
         return
       }
-      toast.error('Failed to approve device')
+      toast.error(t.approveFailed)
     }
   }
 
@@ -516,18 +521,14 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       )))
       setSelected(null)
       await load()
-      toast.success(
-        `Added ${res.data.approved} device${res.data.approved !== 1 ? 's' : ''}` +
-        (nested ? ' (nested in the host)' : ''),
-      )
+      toast.success(t.addedDevices(res.data.approved, nested))
       const dupes = res.data.skipped_devices ?? []
       if (dupes.length > 0) {
         const names = dupes.slice(0, 3).map((d) => d.label).join(', ')
-        const more = dupes.length > 3 ? ` +${dupes.length - 3} more` : ''
-        toast.info(`${dupes.length} already on this canvas, skipped: ${names}${more}`)
+        toast.info(t.skippedOnCanvas(dupes.length, names, Math.max(0, dupes.length - 3)))
       }
     } catch {
-      toast.error(`Failed to add the ${prompt.source === 'unraid' ? 'Unraid server' : 'Proxmox host'} to the canvas`)
+      toast.error(t.addHostFailed(prompt.source))
     }
   }
 
@@ -543,9 +544,9 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       await scanApi.hide(device.id)
       setDevices((prev) => prev.filter((d) => d.id !== device.id))
       setSelected(null)
-      toast.success('Device hidden')
+      toast.success(t.deviceHidden)
     } catch {
-      toast.error('Failed to hide device')
+      toast.error(t.hideFailed)
     }
   }
 
@@ -555,7 +556,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       setDevices((prev) => prev.filter((d) => d.id !== device.id))
       setSelected(null)
     } catch {
-      toast.error('Failed to remove device')
+      toast.error(t.removeFailed)
     }
   }
 
@@ -564,9 +565,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
     const ids = [...selectedIds].filter((id) => !rackIds.has(id))
     const skippedRack = selectedIds.size - ids.length
     if (skippedRack > 0) {
-      toast.error(
-        `${skippedRack} rack device${skippedRack > 1 ? 's' : ''} skipped — they belong to a rack canvas`,
-      )
+      toast.error(t.rackSkipped(skippedRack))
     }
     if (ids.length === 0) return
     try {
@@ -594,21 +593,19 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       // reappear with a fresh canvas_count instead of vanishing until reopen.
       setSelectedIds(new Set())
       await load()
-      const linkExtra = res.data.edges_created > 0 ? ` (+${res.data.edges_created} link${res.data.edges_created !== 1 ? 's' : ''})` : ''
-      toast.success(`Put ${res.data.approved} device${res.data.approved !== 1 ? 's' : ''} in the canvas${linkExtra}`)
+      toast.success(t.putManyInCanvas(res.data.approved, res.data.edges_created))
       // Bulk can't prompt per-device, so report the ones already on this canvas
       // (skipped as duplicates) instead of silently dropping them.
       const dupes = res.data.skipped_devices ?? []
       if (dupes.length > 0) {
         const names = dupes.slice(0, 3).map((d) => d.label).join(', ')
-        const more = dupes.length > 3 ? ` +${dupes.length - 3} more` : ''
         toast.info(
-          `${dupes.length} already on this canvas, skipped: ${names}${more}`,
-          { description: 'Matched an existing node by IP/MAC/IEEE on this design.' },
+          t.skippedOnCanvas(dupes.length, names, Math.max(0, dupes.length - 3)),
+          { description: t.skippedDescription },
         )
       }
     } catch {
-      toast.error('Failed to bulk approve devices')
+      toast.error(t.bulkApproveFailed)
     }
   }
 
@@ -623,11 +620,11 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       // Reload rather than patch: a merge moves canvas links around, so
       // `canvas_count` on the survivor is only right coming from the server.
       await load()
-      toast.success(`Merged ${ids.length + 1} devices into one`, {
-        description: 'Facts, canvas nodes, rack mounts and documents were kept.',
+      toast.success(t.merged(ids.length + 1), {
+        description: t.mergeDescription,
       })
     } catch {
-      toast.error('Failed to merge devices')
+      toast.error(t.mergeFailed)
     } finally {
       setMerging(false)
     }
@@ -640,9 +637,9 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
       const res = await scanApi.bulkHide(ids)
       setDevices((prev) => prev.filter((d) => !ids.includes(d.id)))
       setSelectedIds(new Set())
-      toast.success(`Hidden ${res.data.hidden} device${res.data.hidden !== 1 ? 's' : ''}`)
+      toast.success(t.hiddenCount(res.data.hidden))
     } catch {
-      toast.error('Failed to bulk hide devices')
+      toast.error(t.bulkHideFailed)
     }
   }
 
@@ -688,17 +685,17 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
           <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
             <div className="flex items-center justify-between gap-3">
               <DialogTitle className="text-base font-semibold flex items-center gap-2">
-                {onPick ? 'Pick a Device' : statusFilter === 'pending' ? 'Device Inventory' : 'Hidden Devices'}
+                {onPick ? t.pickDevice : statusFilter === 'pending' ? t.deviceInventory : t.hiddenDevices}
                 <span className="text-muted-foreground font-normal text-xs">
-                  ({filtered.length}{filtered.length !== devices.length && ` of ${devices.length}`})
+                  {t.count(filtered.length, devices.length)}
                 </span>
               </DialogTitle>
               <div className="flex items-center gap-1">
-                <div className="flex rounded border border-border overflow-hidden text-xs" role="group" aria-label="View">
+                <div className="flex rounded border border-border overflow-hidden text-xs" role="group" aria-label={t.viewGroup}>
                   <button
                     onClick={() => setView('grid')}
                     aria-pressed={view === 'grid'}
-                    title="Card view"
+                    title={t.cardView}
                     className={`px-2 py-1.5 transition-colors ${view === 'grid' ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground hover:text-foreground'}`}
                   >
                     <LayoutGrid size={12} />
@@ -706,7 +703,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                   <button
                     onClick={() => setView('table')}
                     aria-pressed={view === 'table'}
-                    title="Table view (sortable)"
+                    title={t.tableView}
                     className={`px-2 py-1.5 transition-colors border-l border-border ${view === 'table' ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground hover:text-foreground'}`}
                   >
                     <Table2 size={12} />
@@ -716,13 +713,13 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                 <button
                   onClick={() => selectMode ? exitSelectMode() : enterSelectMode()}
                   className={`text-xs px-2.5 py-1.5 rounded border transition-colors ${selectMode ? 'bg-primary/20 text-primary border-primary/50' : 'bg-background text-muted-foreground border-border hover:text-foreground'}`}
-                  title="Toggle select mode (s)"
+                  title={t.toggleSelectTitle}
                 >
-                  {selectMode ? 'Exit select' : 'Select mode'}
+                  {selectMode ? t.exitSelect : t.selectMode}
                 </button>
                 )}
                 <div className="w-px h-5 bg-border mx-1" aria-hidden="true" data-testid="inventory-header-separator" />
-                <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title="Refresh">
+                <button onClick={load} className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors" title={t.refresh}>
                   <RefreshCw size={14} />
                 </button>
                 {/* Never offer a destructive bulk clear from a picker. */}
@@ -730,7 +727,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                   <button
                     onClick={handleClearAll}
                     className="text-muted-foreground hover:text-destructive p-1.5 rounded transition-colors"
-                    title={filtered.length !== devices.length ? `Remove ${filtered.length} filtered` : 'Clear all pending'}
+                    title={filtered.length !== devices.length ? t.removeFiltered(filtered.length) : t.clearAllPending}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -742,7 +739,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                   render={
                     <button
                       className="text-muted-foreground hover:text-foreground p-1.5 rounded transition-colors"
-                      aria-label="Close"
+                      aria-label={t.close}
                     />
                   }
                 >
@@ -760,121 +757,121 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                 ref={searchRef}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, IP, MAC, IEEE, service…"
+                placeholder={t.searchPlaceholder}
                 className="w-full text-xs bg-background border border-border rounded px-7 py-1.5 outline-none focus:border-primary/50"
               />
             </div>
-            <div className="flex rounded border border-border overflow-hidden text-xs" role="group" aria-label="Source filter">
+            <div className="flex rounded border border-border overflow-hidden text-xs" role="group" aria-label={t.sourceFilter}>
               <button
                 onClick={() => setSourceFilter('all')}
                 className={`px-2.5 py-1.5 transition-colors ${sourceFilter === 'all' ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                All
+                {t.allSources}
               </button>
               <button
                 onClick={() => setSourceFilter('ip')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'ip' ? 'bg-[#a855f7]/20 text-[#a855f7]' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                IP scan
+                {t.ipScan}
               </button>
               <button
                 onClick={() => setSourceFilter('zigbee')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'zigbee' ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                Zigbee
+                {t.zigbee}
               </button>
               <button
                 onClick={() => setSourceFilter('zwave')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'zwave' ? 'bg-[#ff6e00]/20 text-[#ff6e00]' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                Z-Wave
+                {t.zwave}
               </button>
               <button
                 onClick={() => setSourceFilter('proxmox')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'proxmox' ? 'bg-[#e57000]/20 text-[#e57000]' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                Proxmox
+                {t.proxmox}
               </button>
               <button
                 onClick={() => setSourceFilter('unraid')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'unraid' ? 'bg-[#e22828]/20 text-[#e22828]' : 'bg-background text-muted-foreground hover:text-foreground'}`}
-                title="Imported from an Unraid server - Docker containers"
+                title={t.unraidTitle}
               >
-                Unraid
+                {t.unraid}
               </button>
               <button
                 onClick={() => setSourceFilter('unifi')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'unifi' ? 'bg-[#0559c9]/20 text-[#0559c9]' : 'bg-background text-muted-foreground hover:text-foreground'}`}
-                title="Imported from a UniFi controller — gear and clients"
+                title={t.unifiTitle}
               >
-                UniFi
+                {t.unifi}
               </button>
               <button
                 onClick={() => setSourceFilter('rack')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'rack' ? 'bg-success/20 text-success' : 'bg-background text-muted-foreground hover:text-foreground'}`}
-                title="Gear created from a rack canvas"
+                title={t.rackDevicesTitle}
               >
-                Rack devices
+                {t.rackDevices}
               </button>
               <button
                 onClick={() => setSourceFilter('canvas')}
                 className={`px-2.5 py-1.5 transition-colors border-l border-border ${sourceFilter === 'canvas' ? 'bg-muted-foreground/20 text-foreground' : 'bg-background text-muted-foreground hover:text-foreground'}`}
-                title="Documented directly on a canvas — no scan ever saw it"
+                title={t.canvasTitle}
               >
-                Canvas
+                {t.canvas}
               </button>
             </div>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               className="text-xs bg-background border border-border rounded px-2 py-1.5 outline-none focus:border-primary/50"
-              aria-label="Type filter"
+              aria-label={t.typeFilter}
             >
-              <option value="all">All types</option>
-              {distinctTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+              <option value="all">{t.allTypes}</option>
+              {distinctTypes.map((type) => <option key={type} value={type}>{nodeTypeLabel(type, locale)}</option>)}
             </select>
             <div className="flex rounded border border-border overflow-hidden text-xs">
               <button
                 onClick={() => setStatusFilter('pending')}
                 className={`px-2.5 py-1.5 transition-colors ${statusFilter === 'pending' ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                Inventory
+                {t.statusInventory}
               </button>
               <button
                 onClick={() => setStatusFilter('hidden')}
                 className={`px-2.5 py-1.5 transition-colors ${statusFilter === 'hidden' ? 'bg-muted-foreground/20 text-foreground' : 'bg-background text-muted-foreground hover:text-foreground'}`}
               >
-                Hidden
+                {t.statusHidden}
               </button>
             </div>
             {statusFilter === 'pending' && (
               <button
                 onClick={() => setShowOnCanvas((v) => !v)}
                 className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border transition-colors ${showOnCanvas ? 'bg-background text-muted-foreground border-border hover:text-foreground' : 'bg-primary/20 text-primary border-primary/50'}`}
-                title="Show or hide devices already on a canvas"
+                title={t.showOnCanvasTitle}
                 aria-pressed={!showOnCanvas}
               >
                 <Layers size={12} />
-                {showOnCanvas ? 'Hide on-canvas' : 'Show on-canvas'}
+                {showOnCanvas ? t.hideOnCanvas : t.showOnCanvas}
               </button>
             )}
             <button
               onClick={() => setWithServicesOnly((v) => !v)}
               className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border transition-colors ${withServicesOnly ? 'bg-primary/20 text-primary border-primary/50' : 'bg-background text-muted-foreground border-border hover:text-foreground'}`}
-              title="Only show devices with at least one detected service"
+              title={t.withServicesTitle}
               aria-pressed={withServicesOnly}
             >
               <ServerCog size={12} />
-              With services
+              {t.withServices}
             </button>
             <button
               onClick={() => setRackableOnly((v) => !v)}
               className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border transition-colors ${rackableOnly ? 'bg-success/20 text-success border-success/50' : 'bg-background text-muted-foreground border-border hover:text-foreground'}`}
-              title="Only show hardware you could mount in a rack (no VMs, containers or mesh devices)"
+              title={t.rackableTitle}
               aria-pressed={rackableOnly}
             >
               <Server size={12} />
-              Rackable
+              {t.rackable}
             </button>
           </div>
 
@@ -887,7 +884,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
             )}
             {!loading && filtered.length === 0 && (
               <p className="text-xs text-muted-foreground text-center py-10">
-                {devices.length === 0 ? `No ${statusFilter} devices` : 'No devices match filters'}
+                {devices.length === 0 ? t.noDevices(t.status[statusFilter]) : t.noMatch}
               </p>
             )}
             {!loading && filtered.length > 0 && view === 'table' && (
@@ -923,29 +920,29 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
           {selectMode && (
             <div className="px-4 py-2.5 border-t border-border bg-popover shrink-0 flex items-center gap-2 flex-wrap">
               <span className="text-xs text-muted-foreground mr-1">
-                {selectedIds.size} selected
+                {t.selectedCount(selectedIds.size)}
               </span>
               <button
                 onClick={selectAllVisible}
                 className="text-xs px-2.5 py-1.5 rounded border border-border text-muted-foreground hover:text-foreground transition-colors"
               >
-                Select all visible ({filtered.length})
+                {t.selectAllVisible(filtered.length)}
               </button>
               <button
                 onClick={() => setSelectedIds(new Set())}
                 disabled={selectedIds.size === 0}
                 className="text-xs px-2.5 py-1.5 rounded border border-border text-muted-foreground hover:text-foreground disabled:opacity-40 transition-colors"
               >
-                Clear
+                {t.clear}
               </button>
               <div className="flex-1" />
               <button
                 onClick={() => setMergePrompt(devices.filter((d) => selectedIds.has(d.id)))}
                 disabled={selectedIds.size < 2}
-                title="Fold the selected rows into one device"
+                title={t.mergeTitle}
                 className="text-xs px-3 py-1.5 rounded bg-primary/20 text-primary hover:bg-primary/30 disabled:opacity-40 font-medium transition-colors"
               >
-                Merge ({selectedIds.size})
+                {t.merge(selectedIds.size)}
               </button>
               {statusFilter === 'pending' && (
                 <>
@@ -954,14 +951,14 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                     disabled={selectedIds.size === 0}
                     className="text-xs px-3 py-1.5 rounded bg-success/20 text-success hover:bg-success/30 disabled:opacity-40 font-medium transition-colors"
                   >
-                    Put in current Canvas ({selectedIds.size})
+                    {t.putInCanvas(selectedIds.size)}
                   </button>
                   <button
                     onClick={handleBulkHide}
                     disabled={selectedIds.size === 0}
                     className="text-xs px-3 py-1.5 rounded bg-muted-foreground/20 text-muted-foreground hover:bg-muted-foreground/30 disabled:opacity-40 font-medium transition-colors"
                   >
-                    Hide ({selectedIds.size})
+                    {t.hide(selectedIds.size)}
                   </button>
                 </>
               )}
@@ -971,7 +968,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                   disabled={selectedIds.size === 0}
                   className="text-xs px-3 py-1.5 rounded bg-warning/20 text-warning hover:bg-warning/30 disabled:opacity-40 font-medium transition-colors"
                 >
-                  Restore ({selectedIds.size})
+                  {t.restore(selectedIds.size)}
                 </button>
               )}
             </div>
@@ -987,7 +984,7 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Device already on this canvas"
+              aria-label={t.duplicateTitle}
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
               onClick={() => setDupPrompt(null)}
             >
@@ -995,34 +992,37 @@ export function DeviceInventoryModal({ open, onClose, highlightId, initialStatus
                 className="w-full max-w-md rounded-lg border border-border bg-popover p-5 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <h2 className="text-base font-semibold text-foreground mb-3">Device already on this canvas</h2>
+                <h2 className="text-base font-semibold text-foreground mb-3">{t.duplicateTitle}</h2>
                 <div className="text-sm text-muted-foreground space-y-3">
                   <p>
                     <span className="text-foreground font-medium break-all">{deviceLabel(dupPrompt.device)}</span>{' '}
-                    matches a node already on this design
-                    {' '}(<span className="uppercase text-[11px] font-mono">{dupPrompt.conflict.match}</span>{' '}
-                    <span className="font-mono text-foreground">{dupPrompt.conflict.value}</span>):{' '}
-                    <span className="text-foreground font-medium break-all">{dupPrompt.conflict.existing_label}</span>.
+                    {t.duplicateMatches}
+                    {t.duplicateDetailsPrefix}
+                    <span className="uppercase text-[11px] font-mono">{dupPrompt.conflict.match}</span>{' '}
+                    <span className="font-mono text-foreground">{dupPrompt.conflict.value}</span>
+                    {t.duplicateDetailsSuffix}
+                    <span className="text-foreground font-medium break-all">{dupPrompt.conflict.existing_label}</span>
+                    {t.duplicateEnd}
                   </p>
-                  <p>Add it again anyway, or jump to the existing node?</p>
+                  <p>{t.duplicateQuestion}</p>
                   <div className="flex flex-wrap justify-end gap-2 pt-1">
                     <button
                       onClick={() => setDupPrompt(null)}
                       className="text-xs px-3 py-1.5 rounded border border-border text-muted-foreground hover:text-foreground transition-colors"
                     >
-                      Cancel
+                      {t.cancel}
                     </button>
                     <button
                       onClick={() => goToExistingNode(dupPrompt.conflict.existing_node_id)}
                       className="text-xs px-3 py-1.5 rounded bg-primary/20 text-primary hover:bg-primary/30 font-medium transition-colors"
                     >
-                      Go to existing node
+                      {t.goToExistingNode}
                     </button>
                     <button
                       onClick={() => approveDevice(dupPrompt.device, true)}
                       className="text-xs px-3 py-1.5 rounded bg-warning/20 text-warning hover:bg-warning/30 font-medium transition-colors"
                     >
-                      Add duplicate anyway
+                      {t.addDuplicateAnyway}
                     </button>
                   </div>
                 </div>
@@ -1098,6 +1098,8 @@ interface DeviceCardProps {
 }
 
 function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRef }: DeviceCardProps) {
+  const locale = useLocale()
+  const t = inventoryMessages[locale]
   const sources = orderedSources(device)
   const roleType = deviceType(device) ?? 'generic'
   const Icon = NODE_TYPE_DEFAULT_ICONS[roleType] ?? NODE_TYPE_DEFAULT_ICONS.generic
@@ -1117,13 +1119,13 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
   const onCanvas = (device.canvas_count ?? 0) > 0
   const timestamps: { label: string; iso: string }[] = []
   if (onCanvas) {
-    if (device.node_created_at) timestamps.push({ label: 'Created', iso: device.node_created_at })
-    if (device.node_last_scan) timestamps.push({ label: 'Scan', iso: device.node_last_scan })
-    if (device.node_last_modified) timestamps.push({ label: 'Modified', iso: device.node_last_modified })
-    if (device.node_last_seen) timestamps.push({ label: 'Seen', iso: device.node_last_seen })
+    if (device.node_created_at) timestamps.push({ label: t.created, iso: device.node_created_at })
+    if (device.node_last_scan) timestamps.push({ label: t.scan, iso: device.node_last_scan })
+    if (device.node_last_modified) timestamps.push({ label: t.modified, iso: device.node_last_modified })
+    if (device.node_last_seen) timestamps.push({ label: t.seen, iso: device.node_last_seen })
   }
   if (timestamps.length === 0) {
-    timestamps.push({ label: 'Discovered', iso: device.discovered_at })
+    timestamps.push({ label: t.discovered, iso: device.discovered_at })
   }
 
   const borderClass = highlighted
@@ -1153,8 +1155,8 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
       {device.status !== 'hidden' && (device.canvas_count ?? 0) > 0 && !(selectMode && selected) && (
         <div
           className="absolute top-0 right-0 flex items-center gap-1 rounded-bl-lg rounded-tr-lg bg-primary text-primary-foreground text-xs font-bold px-2 py-1 shadow-md"
-          title={`On ${device.canvas_count} canvas${device.canvas_count !== 1 ? 'es' : ''}`}
-          aria-label={`On ${device.canvas_count} canvas${device.canvas_count !== 1 ? 'es' : ''}`}
+          title={t.onCanvasCount(device.canvas_count ?? 0)}
+          aria-label={t.onCanvasCount(device.canvas_count ?? 0)}
         >
           <Layers size={12} strokeWidth={2.5} />
           {device.canvas_count}
@@ -1175,7 +1177,7 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
                 className="text-[9px] font-mono px-1.5 py-0.5 rounded uppercase tracking-wider"
                 style={badgeStyle(SOURCE_META[s].color)}
               >
-                {SOURCE_META[s].label}
+                {t.sourceLabels[s]}
               </span>
             ))}
             {roleType !== 'generic' && (
@@ -1200,9 +1202,9 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
         {device.ip && <InfoLine label="IP" value={device.ip} />}
         {device.mac && <InfoLine label="MAC" value={device.mac} />}
         {device.ieee_address && <InfoLine label="IEEE" value={device.ieee_address} />}
-        {device.hostname && <InfoLine label="Host" value={device.hostname} />}
-        {device.vendor && <InfoLine label="Vendor" value={device.vendor} />}
-        {device.model && <InfoLine label="Model" value={device.model} />}
+        {device.hostname && <InfoLine label={t.host} value={device.hostname} />}
+        {device.vendor && <InfoLine label={t.vendor} value={device.vendor} />}
+        {device.model && <InfoLine label={t.model} value={device.model} />}
       </div>
 
       {/* Services */}
@@ -1232,8 +1234,8 @@ function DeviceCard({ device, selected, selectMode, highlighted, onClick, cardRe
       {/* Timestamps — compact relative times, full date on hover. Kept tiny so
           the tile footprint stays the same as before. */}
       <div className="mt-2 pt-2 border-t border-border/50 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
-        {timestamps.map((t) => (
-          <TimeLine key={t.label} label={t.label} iso={t.iso} />
+        {timestamps.map((stamp) => (
+          <TimeLine key={stamp.label} label={stamp.label} iso={stamp.iso} />
         ))}
       </div>
     </button>

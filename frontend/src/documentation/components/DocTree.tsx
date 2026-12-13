@@ -1,5 +1,8 @@
 import { ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, House, Plus, Star } from 'lucide-react'
 
+import { docBrowseMessages } from '@/i18n/docBrowse'
+import { nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
+import { useLocale, type Locale } from '@/lib/locale'
 import { cn } from '@/lib/utils'
 import type { DocState, TreeGroup, TreeLeaf } from '../types'
 import { NewDocMenu } from './NewDocMenu'
@@ -12,14 +15,6 @@ import { NewDocMenu } from './NewDocMenu'
  * user files by hand. They share this renderer so both feel like one tree.
  */
 
-const STATE_TITLE: Record<DocState, string> = {
-  none: 'No document yet',
-  'header-only': 'Only the generated header — nothing written yet',
-  written: 'Documented',
-  drifted: 'The device changed since this was written',
-  overdue: 'Due for review',
-}
-
 const STATE_CLASS: Record<DocState, string> = {
   none: 'bg-muted-foreground/30',
   'header-only': 'bg-muted-foreground/60 ring-1 ring-inset ring-background',
@@ -29,10 +24,11 @@ const STATE_CLASS: Record<DocState, string> = {
 }
 
 export function DocStateDot({ state }: { state: DocState }) {
+  const t = docBrowseMessages[useLocale()]
   return (
     <span
-      aria-label={STATE_TITLE[state]}
-      title={STATE_TITLE[state]}
+      aria-label={t.stateTitles[state]}
+      title={t.stateTitles[state]}
       className={cn('size-1.5 shrink-0 rounded-full', STATE_CLASS[state])}
     />
   )
@@ -91,6 +87,7 @@ export function DocTreeItem({
   dnd,
   onCreateIn,
 }: ItemProps) {
+  const t = docBrowseMessages[useLocale()]
   const isFolder = leaf.kind === 'folder'
   const isOpen = expanded.includes(leaf.id)
   const active = activeId !== null && leaf.docId === activeId
@@ -151,8 +148,8 @@ export function DocTreeItem({
           <span
             draggable={dragHandle || undefined}
             data-testid={dragHandle ? `drag-${leaf.id}` : undefined}
-            aria-label={dragHandle ? `Drag ${leaf.label}` : undefined}
-            title={dragHandle ? 'Drag to file this elsewhere' : undefined}
+            aria-label={dragHandle ? t.dragItem(leaf.label) : undefined}
+            title={dragHandle ? t.dragHint : undefined}
             onDragStart={
               dragHandle
                 ? (event) => {
@@ -168,7 +165,7 @@ export function DocTreeItem({
             {/* A chosen emoji stands in for the kind icon, the homepage's house included. */}
             {leaf.icon ? (
               <span
-                aria-label={isHome ? 'Homepage' : undefined}
+                aria-label={isHome ? t.homepage : undefined}
                 className="flex size-[13px] items-center justify-center text-[12px] leading-none"
               >
                 {leaf.icon}
@@ -176,7 +173,7 @@ export function DocTreeItem({
             ) : (
               <Icon
                 size={13}
-                aria-label={isHome ? 'Homepage' : undefined}
+                aria-label={isHome ? t.homepage : undefined}
                 className={cn(isHome ? 'text-primary' : 'opacity-70')}
               />
             )}
@@ -208,8 +205,8 @@ export function DocTreeItem({
               trigger={
                 <button
                   type="button"
-                  aria-label={`New in ${leaf.label}`}
-                  title={`New page or folder in “${leaf.label}”`}
+                  aria-label={t.newIn(leaf.label)}
+                  title={t.newPageOrFolderIn(leaf.label)}
                   className="flex cursor-pointer items-center rounded bg-background p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <Plus size={12} />
@@ -249,9 +246,36 @@ interface GroupsProps {
   onToggle: (key: string) => void
 }
 
+/**
+ * A group heading as shown. Only app-generated headings carry `labelKind`, so
+ * a user's own zone, group, rack, vendor or tag is always shown verbatim.
+ */
+function groupTitle(
+  group: TreeGroup,
+  locale: Locale,
+  t: (typeof docBrowseMessages)['en'],
+): string {
+  const kind = group.labelKind
+  if (!kind) return group.label
+  if (kind === 'nodeType') {
+    // The English heading has always been the raw type key; only translate it.
+    return locale === 'zh-CN' ? nodeTypeLabel(group.label, locale) : group.label
+  }
+  if (kind === 'nodeStatus') return nodeStatusLabel(group.label, locale)
+  if (kind === 'physicality') {
+    if (group.label === 'Physical') return t.groupTitles.physical
+    if (group.label === 'Virtual') return t.groupTitles.virtual
+    if (group.label === 'Host') return t.groupTitles.host
+    return group.label
+  }
+  return t.groupTitles[kind]
+}
+
 export function DocTreeGroups({ groups, activeId, expanded, starred, onSelect, onToggle }: GroupsProps) {
+  const locale = useLocale()
+  const t = docBrowseMessages[locale]
   if (groups.length === 0) {
-    return <p className="px-3 py-2 text-xs text-muted-foreground/60">No devices to document yet.</p>
+    return <p className="px-3 py-2 text-xs text-muted-foreground/60">{t.noDevices}</p>
   }
   return (
     <>
@@ -259,6 +283,7 @@ export function DocTreeGroups({ groups, activeId, expanded, starred, onSelect, o
         // Collapsed is opt-in: a fresh pivot shows everything, so the user can
         // see the shape they just asked for without expanding anything.
         const collapsed = expanded.includes(`collapsed:${group.key}`)
+        const title = groupTitle(group, locale, t)
         return (
           <div key={group.key}>
             <button
@@ -268,8 +293,8 @@ export function DocTreeGroups({ groups, activeId, expanded, starred, onSelect, o
               className="sticky top-0 z-10 flex w-full cursor-pointer items-center gap-1 bg-background/95 px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70 backdrop-blur"
             >
               {collapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />}
-              <span title={group.label} className="truncate pr-0.5">
-                {group.label}
+              <span title={title} className="truncate pr-0.5">
+                {title}
               </span>
               <span className="ml-auto tabular-nums opacity-60">{group.items.length}</span>
             </button>

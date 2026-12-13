@@ -11,6 +11,8 @@ import { visibleCables } from '../cableVisibility'
 import { portPosition } from '../layout'
 import { useRackPalette, type RackPalette } from '../rackTheme'
 import { useRackStore } from '../store'
+import { useLocale } from '@/lib/locale'
+import { cablingMessages } from '@/i18n/cabling'
 import type { Cable, Port, Rack, RackDevice } from '@/types'
 
 interface Resolved {
@@ -160,6 +162,8 @@ export function CableLayer() {
   const labelsVisible = useRackStore((s) => s.cableLabelsVisible)
   const palette = useRackPalette()
   const labelDrag = useLabelDrag()
+  const locale = useLocale()
+  const t = cablingMessages[locale]
 
   // `hidden` still draws the selected cable: its panel is open on the right and
   // editing a run nothing shows reads as a bug. The per-cable filter below is
@@ -285,10 +289,7 @@ export function CableLayer() {
                   selectCable(selected ? null : cable.id)
                 }}
               >
-                <title>
-                  {cable.label ? `${cable.label} — ${cable.type}` : cable.type}
-                  {' (click to select, Delete to remove)'}
-                </title>
+                <title>{t.cableTitle(cable.label, cable.type)}</title>
               </path>
               <circle cx={from.x} cy={from.y} r={selected ? 3.2 : 2.2} fill={selected ? palette.accent : cable.color} />
               <circle cx={to.x} cy={to.y} r={selected ? 3.2 : 2.2} fill={selected ? palette.accent : cable.color} />
@@ -376,6 +377,8 @@ function CableAnnotation({ lines, at, color, palette, interactive, onPointerDown
   onPointerDown: (e: React.PointerEvent) => void
   onClick: (e: React.MouseEvent) => void
 }) {
+  const locale = useLocale()
+  const t = cablingMessages[locale]
   const longest = lines.reduce((max, line) => Math.max(max, line.length), 0)
   const width = Math.max(24, longest * ANNOTATION_FONT * 0.56 + 8)
   const height = lines.length * ANNOTATION_LINE + 4
@@ -392,7 +395,7 @@ function CableAnnotation({ lines, at, color, palette, interactive, onPointerDown
       onPointerDown={interactive ? onPointerDown : undefined}
       onClick={interactive ? onClick : undefined}
     >
-      {interactive && <title>Drag to move this label, click to select its cable</title>}
+      {interactive && <title>{t.dragHint}</title>}
       <rect
         x={x}
         y={y}

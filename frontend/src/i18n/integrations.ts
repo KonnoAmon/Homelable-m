@@ -1,0 +1,270 @@
+// Proxmox, Unraid and UniFi import dialogs. Device names, addresses, credentials,
+// API paths and raw status strings remain data and are never translated.
+const en = {
+  cancel: 'Cancel',
+  proxmox: {
+    title: 'Proxmox VE Import',
+    hostLabel: 'Proxmox Host',
+    hostPlaceholder: '192.168.1.x or pve.local',
+    portLabel: 'Port',
+    tokenIdLabel: 'Token ID',
+    tokenIdPlaceholder: 'user@pam!tokenname',
+    tokenSecretLabel: 'Token Secret',
+    verifyTls: 'Verify TLS certificate',
+    testing: 'Testing…',
+    sendDevicesTo: 'Send devices to',
+    inventoryOnly: 'Device inventory only',
+    inventoryAndCanvas: 'Inventory + canvas',
+    nestGuests: 'Nest guests inside their host',
+    nestGuestsHint:
+      'Container mode: each Proxmox host is drawn as a box holding its VMs and LXCs. Off, they are separate nodes linked by virtual edges.',
+    testConnection: 'Test Connection',
+    importToInventory: 'Import to Inventory',
+    fetchGuests: 'Fetch Guests',
+    tokenNoteBefore:
+      'Leave the token blank to use the token configured on the server (.env). A read-only ',
+    tokenNoteRole: 'PVEAuditor',
+    tokenNoteAfter: ' role is enough.',
+    hostRequired: 'Enter a Proxmox host',
+    requestFailed: 'Request failed — check host address',
+    importStarted: 'Proxmox import started — track progress in Scan History',
+    noGuests: 'No Proxmox guests found',
+    fetchFailed: 'Failed to fetch Proxmox inventory',
+    foundDevices: (count: number) =>
+      `Found ${count} device${count !== 1 ? 's' : ''}`,
+    addedDevices: (count: number) =>
+      `Added ${count} device${count !== 1 ? 's' : ''} to canvas`,
+    selectAll: 'Select all',
+    devicesSelected: (selected: number, total: number) =>
+      `Devices (${selected}/${total} selected)`,
+    deviceTypes: {
+      proxmox: 'Hosts',
+      vm: 'Virtual Machines',
+      lxc: 'LXC Containers',
+    },
+    addToCanvas: (count: number) => `Add ${count} to Canvas`,
+  },
+  unraid: {
+    title: 'Unraid Import',
+    hostLabel: 'Unraid Host',
+    hostPlaceholder: '192.168.1.x or tower.local',
+    portLabel: 'Port',
+    apiKeyLabel: 'API Key',
+    useHttps: 'Use HTTPS',
+    verifyTls: 'Verify TLS certificate',
+    httpWarning:
+      'Over HTTP the API key is sent unencrypted. Tick Use HTTPS if the server has SSL turned on.',
+    testing: 'Testing...',
+    sendDevicesTo: 'Send devices to',
+    inventoryOnly: 'Device inventory only',
+    inventoryAndCanvas: 'Inventory + canvas',
+    includeOffline: 'Include stopped containers and VMs',
+    testConnection: 'Test Connection',
+    importToInventory: 'Import to Inventory',
+    fetchDevices: 'Fetch Devices',
+    apiKeyNote:
+      'Leave the API key blank to use the key configured on the server (.env). Create one under Settings > Management Access > API Keys with read access to Docker, VMs and Info.',
+    selectAll: 'Select all',
+    devicesSelected: (selected: number, total: number) =>
+      `Devices (${selected}/${total} selected)`,
+    deviceTypes: {
+      docker_host: 'Server',
+      docker_container: 'Containers',
+      vm: 'Virtual Machines',
+    },
+    vmNoAddressNote:
+      "Unraid does not report a VM's IP or MAC, so these come in without one. If a network scan already found a VM, merge the two in the Device Inventory.",
+    addToCanvas: (count: number) => `Add ${count} to Canvas`,
+    hostRequired: 'Enter an Unraid host',
+    requestFailed: 'Request failed - check host address',
+    noGuests: 'No containers or VMs found',
+    foundDevices: (containers: number, vms: number) =>
+      `Found ${containers} container${containers !== 1 ? 's' : ''} and ${vms} VM${vms !== 1 ? 's' : ''}`,
+    fetchFailed: 'Failed to fetch Unraid devices',
+    addedDevices: (count: number) =>
+      `Added ${count} device${count !== 1 ? 's' : ''} to canvas`,
+  },
+  unifi: {
+    title: 'UniFi Import',
+    controllerHostLabel: 'Controller Host',
+    hostPlaceholder: '192.168.1.x or unifi.local',
+    portLabel: 'Port',
+    portHint:
+      '443 for UniFi OS (UDM, UCG), 8443 for a self-hosted controller',
+    siteLabel: 'Site',
+    apiKeyLabel: 'API key (optional)',
+    apiKeyPlaceholder: 'Control Plane → Integrations',
+    usernameLabel: 'Username (optional)',
+    passwordLabel: 'Password (optional)',
+    credentialsNote:
+      'Use an API key — the only option on a UniFi Fabric console — or a local admin account of the controller; the key wins when both are filled. A UI.com cloud account with MFA cannot log in over the API, and unifi.ui.com is not a controller address.',
+    verifyTls: 'Verify TLS certificate',
+    verifyTlsHint: '(off for a self-signed controller)',
+    testing: 'Testing…',
+    importFrom: 'Import from',
+    sources: {
+      infrastructure: {
+        label: 'Infrastructure',
+        hint: 'Adopted APs, switches and gateways — with IP, model and firmware.',
+      },
+      known_clients: {
+        label: 'Known clients',
+        hint: 'Every client the controller has ever recorded. No IP address, and long on a busy site.',
+      },
+      active_clients: {
+        label: 'Active clients',
+        hint: 'Clients connected right now — carries the IP and the switch port or AP.',
+      },
+    },
+    sourceFound: (count: number) => `${count} found`,
+    selectAtLeastOne: 'Select at least one source.',
+    selectAtLeastOneToast: 'Select at least one source',
+    testConnection: 'Test Connection',
+    importToInventory: 'Import to Inventory',
+    footerNote:
+      'Leave the credentials blank to use the ones in the server .env. Everything lands in the device inventory as pending, to approve onto a canvas like any other discovery.',
+    hostRequired: 'Enter a controller host',
+    connectionFailed: 'Connection failed',
+    importSuccess: (
+      infra: number,
+      clients: number,
+      created: number,
+      updated: number,
+    ) =>
+      `Imported ${infra} device(s) and ${clients} client(s) — ${created} new, ${updated} updated`,
+    importFailed: 'UniFi import failed',
+  },
+}
+
+const zhCN: typeof en = {
+  cancel: '取消',
+  proxmox: {
+    title: 'Proxmox VE 导入',
+    hostLabel: 'Proxmox 宿主机',
+    hostPlaceholder: '192.168.1.x or pve.local',
+    portLabel: '端口',
+    tokenIdLabel: '令牌 ID',
+    tokenIdPlaceholder: 'user@pam!tokenname',
+    tokenSecretLabel: '令牌密钥',
+    verifyTls: '验证 TLS 证书',
+    testing: '正在测试…',
+    sendDevicesTo: '将设备发送至',
+    inventoryOnly: '仅设备清单',
+    inventoryAndCanvas: '设备清单 + 画布',
+    nestGuests: '将客户机嵌套在宿主机内',
+    nestGuestsHint:
+      '容器模式：每台 Proxmox 宿主机绘制为容纳其虚拟机和 LXC 的方框。关闭后，它们作为独立节点通过虚拟连线相连。',
+    testConnection: '测试连接',
+    importToInventory: '导入到设备清单',
+    fetchGuests: '获取客户机',
+    tokenNoteBefore:
+      '留空令牌则使用服务器 (.env) 中配置的令牌。只读 ',
+    tokenNoteRole: 'PVEAuditor',
+    tokenNoteAfter: ' 角色即可。',
+    hostRequired: '请输入 Proxmox 宿主机地址',
+    requestFailed: '请求失败，请检查宿主机地址',
+    importStarted: '已开始导入 Proxmox，可在扫描历史中查看进度',
+    noGuests: '未找到 Proxmox 客户机',
+    fetchFailed: '获取 Proxmox 设备清单失败',
+    foundDevices: (count: number) => `找到 ${count} 台设备`,
+    addedDevices: (count: number) => `已将 ${count} 台设备添加到画布`,
+    selectAll: '全选',
+    devicesSelected: (selected: number, total: number) =>
+      `设备（已选 ${selected}/${total}）`,
+    deviceTypes: {
+      proxmox: '宿主机',
+      vm: '虚拟机',
+      lxc: 'LXC 容器',
+    },
+    addToCanvas: (count: number) => `将 ${count} 项添加到画布`,
+  },
+  unraid: {
+    title: 'Unraid 导入',
+    hostLabel: 'Unraid 宿主机',
+    hostPlaceholder: '192.168.1.x or tower.local',
+    portLabel: '端口',
+    apiKeyLabel: 'API 密钥',
+    useHttps: '使用 HTTPS',
+    verifyTls: '验证 TLS 证书',
+    httpWarning:
+      '通过 HTTP 传输时 API 密钥未加密。若服务器已启用 SSL，请勾选“使用 HTTPS”。',
+    testing: '正在测试…',
+    sendDevicesTo: '将设备发送至',
+    inventoryOnly: '仅设备清单',
+    inventoryAndCanvas: '设备清单 + 画布',
+    includeOffline: '包括已停止的容器和虚拟机',
+    testConnection: '测试连接',
+    importToInventory: '导入到设备清单',
+    fetchDevices: '获取设备',
+    apiKeyNote:
+      'API 密钥留空则使用服务器 (.env) 中配置的密钥。请前往“设置 > 管理访问 > API 密钥”创建，并授予 Docker、虚拟机和信息读取权限。',
+    selectAll: '全选',
+    devicesSelected: (selected: number, total: number) =>
+      `设备（已选 ${selected}/${total}）`,
+    deviceTypes: {
+      docker_host: '服务器',
+      docker_container: '容器',
+      vm: '虚拟机',
+    },
+    vmNoAddressNote:
+      'Unraid 不会报告虚拟机的 IP 或 MAC，因此导入时不含这两项。如果网络扫描已发现同一台虚拟机，可在设备清单中将两者合并。',
+    addToCanvas: (count: number) => `将 ${count} 项添加到画布`,
+    hostRequired: '请输入 Unraid 宿主机地址',
+    requestFailed: '请求失败，请检查宿主机地址',
+    noGuests: '未找到容器或虚拟机',
+    foundDevices: (containers: number, vms: number) =>
+      `找到 ${containers} 个容器和 ${vms} 台虚拟机`,
+    fetchFailed: '获取 Unraid 设备失败',
+    addedDevices: (count: number) => `已将 ${count} 台设备添加到画布`,
+  },
+  unifi: {
+    title: 'UniFi 导入',
+    controllerHostLabel: '控制器地址',
+    hostPlaceholder: '192.168.1.x or unifi.local',
+    portLabel: '端口',
+    portHint: 'UniFi OS (UDM、UCG) 使用 443，自托管控制器使用 8443',
+    siteLabel: '站点',
+    apiKeyLabel: 'API 密钥（可选）',
+    apiKeyPlaceholder: 'Control Plane → Integrations',
+    usernameLabel: '用户名（可选）',
+    passwordLabel: '密码（可选）',
+    credentialsNote:
+      '可使用 API 密钥（UniFi Fabric 控制台唯一支持的方式）或控制器的本地管理员账号；两者都填写时优先使用密钥。启用了 MFA 的 UI.com 云账号无法通过 API 登录，unifi.ui.com 也不是控制器地址。',
+    verifyTls: '验证 TLS 证书',
+    verifyTlsHint: '（自签名控制器请关闭）',
+    testing: '正在测试…',
+    importFrom: '从以下来源导入',
+    sources: {
+      infrastructure: {
+        label: '基础设施',
+        hint: '已纳管的 AP、交换机和网关，包含 IP、型号和固件。',
+      },
+      known_clients: {
+        label: '已知客户端',
+        hint: '控制器记录过的所有客户端。不含 IP 地址，在设备较多的站点列表会很长。',
+      },
+      active_clients: {
+        label: '活跃客户端',
+        hint: '当前已连接的客户端，包含 IP，以及所连交换机端口或 AP。',
+      },
+    },
+    sourceFound: (count: number) => `找到 ${count} 个`,
+    selectAtLeastOne: '请至少选择一个来源。',
+    selectAtLeastOneToast: '请至少选择一个来源',
+    testConnection: '测试连接',
+    importToInventory: '导入到设备清单',
+    footerNote:
+      '凭据留空则使用服务器 .env 中的配置。所有内容都会以待处理状态进入设备清单，像其他发现一样确认后再添加到画布。',
+    hostRequired: '请输入控制器地址',
+    connectionFailed: '连接失败',
+    importSuccess: (
+      infra: number,
+      clients: number,
+      created: number,
+      updated: number,
+    ) => `已导入 ${infra} 台设备和 ${clients} 个客户端 — 新增 ${created}，更新 ${updated}`,
+    importFailed: 'UniFi 导入失败',
+  },
+}
+
+export const integrationsMessages = { en, 'zh-CN': zhCN }

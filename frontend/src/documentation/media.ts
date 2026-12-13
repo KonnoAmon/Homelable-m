@@ -6,6 +6,8 @@
  * the refusal name the formats instead of relaying a 415.
  */
 
+import { getDocErrors } from '@/i18n/docErrors'
+
 /** Shown in the page. */
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
 
@@ -40,5 +42,5 @@ export function mediaMarkdown(file: File, url: string): string {
 /** The server's own reason when it gave one — it names the limit that was hit. */
 export function uploadError(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  return typeof detail === 'string' ? detail : 'Upload failed'
+  return typeof detail === 'string' ? detail : getDocErrors().uploadFailed
 }

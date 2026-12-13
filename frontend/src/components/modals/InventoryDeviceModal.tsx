@@ -59,7 +59,11 @@ import { DEVICE_TYPE_GROUPS } from '@/utils/nodeTypeGroups'
 import { formatRelative, formatTimestamp } from '@/utils/timeFormat'
 import { countPorts } from '@/utils/portSpec'
 import { serviceToForm, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
-import { NODE_TYPE_LABELS, type CheckMethod, type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
+import { type CheckMethod, type DeviceStatus, type InventoryEntry, type NodeProperty, type NodeType, type ServiceInfo } from '@/types'
+import { getLocale, useLocale } from '@/lib/locale'
+import { inventoryEditMessages } from '@/i18n/inventoryEdit'
+import { inventoryMessages } from '@/i18n/inventory'
+import { nodeGroupLabel, nodeStatusLabel, nodeTypeLabel } from '@/i18n/nodeTypes'
 import modalStyles from './modal-interactive.module.css'
 
 // Home is `@/types` now — re-exported because most call sites import it here.
@@ -96,17 +100,6 @@ const CATEGORY_COLORS: Record<string, string> = {
 }
 
 const CHECK_METHODS: CheckMethod[] = ['ping', 'http', 'https', 'tcp', 'ssh', 'prometheus', 'health', 'none']
-
-const CHECK_METHOD_LABELS: Record<CheckMethod, string> = {
-  none: 'None',
-  ping: 'Ping',
-  http: 'HTTP',
-  https: 'HTTPS',
-  tcp: 'TCP',
-  ssh: 'SSH',
-  prometheus: 'Prometheus',
-  health: 'Health',
-}
 
 /** Live reachability — not the pending/approved/hidden lifecycle. */
 const LIVE_META: Record<string, { color: string; label: string }> = {
@@ -163,6 +156,8 @@ function Chip({ color, children, title }: { color: string; children: React.React
 
 /** Copies a technical value; the row keeps its own confirmation state. */
 function CopyButton({ label, value }: { label: string; value: string }) {
+  const locale = useLocale()
+  const t = inventoryEditMessages[locale]
   const [copied, setCopied] = useState(false)
   const copy = () => {
     // `clipboard` is absent outside a secure context (and in jsdom), so the
@@ -174,12 +169,12 @@ function CopyButton({ label, value }: { label: string; value: string }) {
         setCopied(true)
         setTimeout(() => setCopied(false), 1200)
       })
-      .catch(() => toast.error('Could not copy'))
+      .catch(() => toast.error(t.copyFailed))
   }
   return (
     <button
       onClick={copy}
-      aria-label={`Copy ${label}`}
+      aria-label={t.copyLabel(label)}
       className="ml-auto shrink-0 text-muted-foreground/50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-primary transition-opacity cursor-pointer"
     >
       {copied ? <Check size={11} className="text-success" /> : <Copy size={11} />}
@@ -315,6 +310,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
   // opens in edit mode, since its IP and MAC are the first thing to fill in.
   const editOnOpenRef = useRef<string | null>(null)
   const activeTheme = useThemeStore((s) => s.activeTheme)
+  const locale = useLocale()
+  const t = inventoryEditMessages[locale]
   // Kept in a ref so the poll effect below doesn't restart — and lose its
   // timer — every time the parent re-renders with a new callback identity.
   const onSavedRef = useRef(onSaved)
@@ -360,12 +357,13 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
         const { data: run } = await scanApi.run(rescanRunId)
         if (stopped || run.status === 'running') return
         setRescanRunId(null)
+        const tt = inventoryEditMessages[getLocale()]
         if (run.status === 'error' || run.status === 'failed') {
-          toast.error(`Scan failed: ${run.error ?? 'unknown error'}`)
+          toast.error(tt.scanFailed(run.error ?? tt.unknownError))
           return
         }
         if (run.status === 'cancelled') {
-          toast.info('Scan stopped')
+          toast.info(tt.scanStopped)
           return
         }
         const { data: rows } = await scanApi.pending()
@@ -377,13 +375,13 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
         useCanvasStore.getState().notifyScanDeviceFound()
         onSavedRef.current?.(fresh)
         const n = fresh.services?.length ?? 0
-        const summary = `${n} service${n !== 1 ? 's' : ''}`
+        const summary = tt.serviceCount(n)
         // A done run can still carry an advisory: the sweep ran out of budget
         // before every port range. Saying "done" flat would read as complete.
         if (run.error) {
-          toast.warning(`Scan partial — ${summary}. ${run.error}`)
+          toast.warning(tt.scanPartial(summary, run.error))
         } else {
-          toast.success(`Scan done — ${summary}`)
+          toast.success(tt.scanDone(summary))
         }
       } catch {
         // Transient failure: keep polling, the run is still on the server.
@@ -411,7 +409,19 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
     device.status_live === 'online' || device.status_live === 'offline'
       ? device.status_live
       : 'unknown'
-  const titleLabel = device.label ?? device.friendly_name ?? device.hostname ?? device.ip ?? device.ieee_address ?? 'Pending device'
+  const titleLabel = device.label ?? device.friendly_name ?? device.hostname ?? device.ip ?? device.ieee_address ?? t.pendingDevice
+  const liveStatus = nodeStatusLabel(device.status_live ?? 'unknown', locale)
+  // The shared status labels are lowercase keys; the chip reads as a sentence
+  // case word in English (and CSS uppercases it there anyway).
+  const liveLabel = liveStatus.charAt(0).toUpperCase() + liveStatus.slice(1)
+  // The stored value is a machine identifier (proxmox, nas…): English shows it
+  // verbatim, Chinese shows the translated node-type label.
+  const typeValue = device.type ?? device.suggested_type
+  const checkMethodValue = device.check_method
+    ? locale === 'zh-CN'
+      ? ((t.checkMethods as Record<string, string>)[device.check_method] ?? device.check_method)
+      : device.check_method
+    : null
 
   const set = <K extends keyof EditForm>(key: K, value: EditForm[K]) => setForm((f) => ({ ...f, [key]: value }))
 
@@ -425,10 +435,10 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
     try {
       const res = await scanApi.duplicatePending(device.id)
       editOnOpenRef.current = res.data.id
-      toast.success('Device duplicated — set its addresses')
+      toast.success(t.duplicateSuccess)
       onDuplicated(res.data)
     } catch {
-      toast.error('Could not duplicate device')
+      toast.error(t.duplicateFailed)
     } finally {
       setDuplicating(false)
     }
@@ -449,10 +459,10 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
       const res = await scanApi.rescanDevice(device.id, { ports })
       setRescanRunId(res.data.id)
       const n = countPorts(ports)
-      toast.info(`Deep scan started — ${n.toLocaleString('en-US')} ports, this takes a few minutes`)
+      toast.info(t.rescanStarted(n.toLocaleString(locale === 'zh-CN' ? 'zh-CN' : 'en-US')))
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail
-      toast.error(detail ?? 'Could not start the scan')
+      toast.error(detail ?? t.scanStartFailed)
     } finally {
       setRescanStarting(false)
     }
@@ -463,7 +473,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
     try {
       await scanApi.stop(rescanRunId)
     } catch {
-      toast.error('Could not stop the scan')
+      toast.error(t.scanStopFailed)
     }
   }
 
@@ -527,22 +537,22 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
       // save (even one for a moved node) would report them as an edit and roll
       // the row back.
       useCanvasStore.getState().applyDeviceFacts(device.id, deviceFactsToNodeData(res.data))
-      toast.success('Device updated')
+      toast.success(t.deviceUpdated)
       setEditing(false)
       onSaved?.(res.data)
     } catch {
-      toast.error('Could not update device')
+      toast.error(t.updateFailed)
     } finally {
       setSaving(false)
     }
   }
 
   const timestamps: { label: string; iso: string }[] = []
-  if (device.discovered_at) timestamps.push({ label: 'Discovered', iso: device.discovered_at })
-  if (device.node_created_at) timestamps.push({ label: 'On canvas', iso: device.node_created_at })
-  if (device.node_last_scan) timestamps.push({ label: 'Last scan', iso: device.node_last_scan })
-  if (device.node_last_seen) timestamps.push({ label: 'Last seen', iso: device.node_last_seen })
-  if (device.node_last_modified) timestamps.push({ label: 'Modified', iso: device.node_last_modified })
+  if (device.discovered_at) timestamps.push({ label: t.discovered, iso: device.discovered_at })
+  if (device.node_created_at) timestamps.push({ label: t.onCanvas, iso: device.node_created_at })
+  if (device.node_last_scan) timestamps.push({ label: t.lastScan, iso: device.node_last_scan })
+  if (device.node_last_seen) timestamps.push({ label: t.lastSeen, iso: device.node_last_seen })
+  if (device.node_last_modified) timestamps.push({ label: t.modified, iso: device.node_last_modified })
 
   return (
     <Dialog open={!!device} onOpenChange={(o) => !o && onClose()}>
@@ -560,29 +570,29 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
               <DialogTitle className="text-base font-semibold leading-tight break-all">{titleLabel}</DialogTitle>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {sources.map((s) => (
-                  <Chip key={s} color={SOURCE_META[s].color}>{SOURCE_META[s].label}</Chip>
+                  <Chip key={s} color={SOURCE_META[s].color}>{inventoryMessages[locale].sourceLabels[s]}</Chip>
                 ))}
-                {(device.type ?? device.suggested_type) && (
-                  <Chip color={roleColor}>{NODE_TYPE_LABELS[resolvedType] ?? resolvedType}</Chip>
+                {typeValue && (
+                  <Chip color={roleColor}>{nodeTypeLabel(resolvedType, locale)}</Chip>
                 )}
                 <span
                   className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded uppercase tracking-wider"
                   style={{ background: `${live.color}22`, color: live.color }}
-                  title="Live reachability"
+                  title={t.liveReachability}
                 >
                   <span className="w-1.5 h-1.5 rounded-full" style={{ background: live.color }} />
-                  {live.label}
+                  {liveLabel}
                 </span>
                 {(device.canvas_count ?? 0) > 0 && (
                   <span
                     className="flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded uppercase tracking-wider bg-primary/15 text-primary"
-                    title={`Drawn on ${device.canvas_count} canvas${device.canvas_count !== 1 ? 'es' : ''}`}
+                    title={t.drawnOnCanvas(device.canvas_count ?? 0)}
                   >
                     <Layers size={10} />
                     {device.canvas_count}
                   </span>
                 )}
-                {device.status === 'hidden' && <Chip color="#8b949e">Hidden</Chip>}
+                {device.status === 'hidden' && <Chip color="#8b949e">{t.hidden}</Chip>}
                 {device.lqi != null && <Chip color="#8b949e">LQI {device.lqi}</Chip>}
               </div>
             </div>
@@ -594,9 +604,9 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     variant="ghost"
                     className={`gap-1.5 text-primary hover:text-primary hover:bg-primary/10 ${modalStyles['modal-interactive']}`}
                     onClick={() => onOpenDocumentation(device.id, titleLabel)}
-                    title="Open this device's documentation page"
+                    title={t.documentationTitle}
                   >
-                    <BookOpen size={13} /> Documentation
+                    <BookOpen size={13} /> {t.documentation}
                   </Button>
                 )}
                 {onDuplicated && (
@@ -606,9 +616,9 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     className={`gap-1.5 text-primary hover:text-primary hover:bg-primary/10 ${modalStyles['modal-interactive']}`}
                     onClick={handleDuplicate}
                     disabled={duplicating}
-                    title="Add a copy of this device — same specs and front panel, no addresses"
+                    title={t.duplicateTitle}
                   >
-                    {duplicating ? <Loader2 size={13} className="animate-spin" /> : <CopyPlus size={13} />} Duplicate
+                    {duplicating ? <Loader2 size={13} className="animate-spin" /> : <CopyPlus size={13} />} {t.duplicate}
                   </Button>
                 )}
                 <Button
@@ -617,7 +627,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                   className={`gap-1.5 text-primary hover:text-primary hover:bg-primary/10 ${modalStyles['modal-interactive']}`}
                   onClick={() => setEditing(true)}
                 >
-                  <Pencil size={13} /> Edit
+                  <Pencil size={13} /> {t.edit}
                 </Button>
               </div>
             )}
@@ -629,26 +639,26 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
           {editing ? (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
               <div className="flex flex-col gap-4 min-w-0">
-                <Section title="Identity" icon={Fingerprint}>
+                <Section title={t.identity} icon={Fingerprint}>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Name" className="col-span-2">
-                      <Input value={form.label} onChange={(e) => set('label', e.target.value)} placeholder="Display name" className={INPUT} />
+                    <Field label={t.name} className="col-span-2">
+                      <Input value={form.label} onChange={(e) => set('label', e.target.value)} placeholder={t.displayNamePlaceholder} className={INPUT} />
                     </Field>
-                    <Field label="Type" className="col-span-2">
+                    <Field label={t.type} className="col-span-2">
                       <Select value={form.type || undefined} onValueChange={(v) => set('type', (v as string | null) ?? '')}>
-                        <SelectTrigger className={`${INPUT} w-full cursor-pointer ${modalStyles['modal-interactive']}`} aria-label="Device type selector">
-                          <SelectValue placeholder="Pick a type" />
+                        <SelectTrigger className={`${INPUT} w-full cursor-pointer ${modalStyles['modal-interactive']}`} aria-label={t.deviceTypeSelector}>
+                          <SelectValue placeholder={t.pickType} />
                         </SelectTrigger>
                         <SelectContent className="bg-secondary border-border">
                           {DEVICE_TYPE_GROUPS.map((group, i) => (
                             <SelectGroup key={group.label}>
                               {i > 0 && <SelectSeparator className="bg-border" />}
                               <SelectLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-2 py-1">
-                                {group.label}
+                                {nodeGroupLabel(group.label, locale)}
                               </SelectLabel>
-                              {group.types.map((t) => (
-                                <SelectItem key={t} value={t} className="text-sm pl-4">
-                                  {NODE_TYPE_LABELS[t] ?? t}
+                              {group.types.map((nodeType) => (
+                                <SelectItem key={nodeType} value={nodeType} className="text-sm pl-4">
+                                  {nodeTypeLabel(nodeType, locale)}
                                 </SelectItem>
                               ))}
                             </SelectGroup>
@@ -656,66 +666,66 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                         </SelectContent>
                       </Select>
                     </Field>
-                    <Field label="Hostname">
-                      <Input value={form.hostname} onChange={(e) => set('hostname', e.target.value)} placeholder="server.lan" className={`${INPUT} font-mono`} />
+                    <Field label={t.hostname}>
+                      <Input value={form.hostname} onChange={(e) => set('hostname', e.target.value)} placeholder={t.hostnamePlaceholder} className={`${INPUT} font-mono`} />
                     </Field>
-                    <Field label="IP" hint="comma-separated">
-                      <Input value={form.ip} onChange={(e) => set('ip', e.target.value)} placeholder="10.0.0.5, 10.0.1.5" className={`${INPUT} font-mono`} />
+                    <Field label={t.ip} hint={t.commaSeparated}>
+                      <Input value={form.ip} onChange={(e) => set('ip', e.target.value)} placeholder={t.ipPlaceholder} className={`${INPUT} font-mono`} />
                     </Field>
-                    <Field label="MAC">
-                      <Input value={form.mac} onChange={(e) => set('mac', e.target.value)} placeholder="aa:bb:cc:dd:ee:ff" className={`${INPUT} font-mono`} />
+                    <Field label={t.mac}>
+                      <Input value={form.mac} onChange={(e) => set('mac', e.target.value)} placeholder={t.macPlaceholder} className={`${INPUT} font-mono`} />
                     </Field>
-                    <Field label="OS">
+                    <Field label={t.os}>
                       <Input value={form.os} onChange={(e) => set('os', e.target.value)} placeholder="Debian 12" className={INPUT} />
                     </Field>
                   </div>
                 </Section>
 
-                <Section title="Make & model" icon={Factory}>
+                <Section title={t.makeModel} icon={Factory}>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Vendor">
+                    <Field label={t.vendor}>
                       <Input value={form.vendor} onChange={(e) => set('vendor', e.target.value)} className={INPUT} />
                     </Field>
-                    <Field label="Model">
+                    <Field label={t.model}>
                       <Input value={form.model} onChange={(e) => set('model', e.target.value)} className={INPUT} />
                     </Field>
-                    <Field label="Friendly name">
+                    <Field label={t.friendlyName}>
                       <Input value={form.friendly_name} onChange={(e) => set('friendly_name', e.target.value)} className={INPUT} />
                     </Field>
-                    <Field label="Role">
-                      <Input value={form.device_subtype} onChange={(e) => set('device_subtype', e.target.value)} placeholder="e.g. router" className={INPUT} />
+                    <Field label={t.role}>
+                      <Input value={form.device_subtype} onChange={(e) => set('device_subtype', e.target.value)} placeholder={t.rolePlaceholder} className={INPUT} />
                     </Field>
                   </div>
                 </Section>
               </div>
 
               <div className="flex flex-col gap-4 min-w-0">
-                <Section title="Monitoring" icon={HeartPulse}>
+                <Section title={t.monitoring} icon={HeartPulse}>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Check method">
+                    <Field label={t.checkMethod}>
                       <Select value={form.check_method || undefined} onValueChange={(v) => set('check_method', (v as string | null) ?? '')}>
-                        <SelectTrigger className={`${INPUT} w-full cursor-pointer ${modalStyles['modal-interactive']}`} aria-label="Check method selector">
-                          <SelectValue placeholder="None" />
+                        <SelectTrigger className={`${INPUT} w-full cursor-pointer ${modalStyles['modal-interactive']}`} aria-label={t.checkMethodSelector}>
+                          <SelectValue placeholder={t.checkMethods.none} />
                         </SelectTrigger>
                         <SelectContent className="bg-secondary border-border">
                           {CHECK_METHODS.map((m) => (
-                            <SelectItem key={m} value={m} className="text-sm">{CHECK_METHOD_LABELS[m]}</SelectItem>
+                            <SelectItem key={m} value={m} className="text-sm">{t.checkMethods[m]}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     </Field>
-                    <Field label="Check target">
-                      <Input value={form.check_target} onChange={(e) => set('check_target', e.target.value)} placeholder="host:port or URL" className={`${INPUT} font-mono`} />
+                    <Field label={t.checkTarget}>
+                      <Input value={form.check_target} onChange={(e) => set('check_target', e.target.value)} placeholder={t.checkTargetPlaceholder} className={`${INPUT} font-mono`} />
                     </Field>
                   </div>
                 </Section>
 
-                <Section title="Notes" icon={StickyNote}>
+                <Section title={t.notes} icon={StickyNote}>
                   <Textarea
                     value={form.notes}
                     onChange={(e) => set('notes', e.target.value)}
                     rows={6}
-                    placeholder="Anything worth remembering about this device."
+                    placeholder={t.notesPlaceholder}
                     className="bg-secondary border-border text-sm"
                   />
                 </Section>
@@ -730,7 +740,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                     // Whether a canvas draws a property is that node's own
                     // answer; the flag here only decides what a node drawing
                     // this device from now on starts out showing.
-                    visibleLabel="Show on new nodes"
+                    visibleLabel={t.showOnNewNodes}
                     // Hardware is a property like any other; these are the keys
                     // the Proxmox import and the YAML import already mint.
                     suggestions={['CPU Model', 'CPU Cores', 'RAM', 'Disk']}
@@ -738,19 +748,19 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 </section>
 
                 <Section
-                  title={`Services${services.length > 0 ? ` (${services.length})` : ''}`}
+                  title={t.servicesTitle(services.length)}
                   icon={Network}
                   action={
                     <button
                       onClick={() => setSvcModal({ index: null })}
                       className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer"
                     >
-                      <Plus size={10} /> Add
+                      <Plus size={10} /> {t.add}
                     </button>
                   }
                 >
                   {services.length === 0 ? (
-                    <Empty>No services — click Add to register one.</Empty>
+                    <Empty>{t.noServicesEdit}</Empty>
                   ) : (
                     <div className="flex flex-col gap-1.5">
                       {services.map((svc, i) => (
@@ -761,14 +771,14 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                           <div className="ml-auto flex items-center gap-1.5 shrink-0">
                             <button
                               onClick={() => setSvcModal({ index: i, form: serviceToForm(svc) })}
-                              title="Edit service"
+                              title={t.editService}
                               className="text-muted-foreground hover:text-primary cursor-pointer"
                             >
                               <Pencil size={11} />
                             </button>
                             <button
                               onClick={() => setServices((prev) => prev.filter((_, j) => j !== i))}
-                              title="Remove service"
+                              title={t.removeService}
                               className="text-muted-foreground hover:text-destructive cursor-pointer"
                             >
                               <X size={11} />
@@ -785,25 +795,28 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
               {/* What the device is: how to reach it, and what answers there. */}
               <div className="flex flex-col gap-4 min-w-0" data-testid="device-column-identity">
-                <Section title="Identity" icon={Fingerprint}>
+                <Section title={t.identity} icon={Fingerprint}>
                   <div className="flex flex-col">
-                    {device.ip && <InfoRow label="IP" value={device.ip} copyable />}
-                    {device.hostname && <InfoRow label="Hostname" value={device.hostname} copyable />}
-                    {device.mac && <InfoRow label="MAC" value={device.mac} copyable />}
-                    {device.ieee_address && <InfoRow label="IEEE" value={device.ieee_address} copyable />}
-                    {device.os && <InfoRow label="OS" value={device.os} />}
-                    {(device.type ?? device.suggested_type) && (
-                      <InfoRow label="Type" value={(device.type ?? device.suggested_type) as string} />
+                    {device.ip && <InfoRow label={t.ip} value={device.ip} copyable />}
+                    {device.hostname && <InfoRow label={t.hostname} value={device.hostname} copyable />}
+                    {device.mac && <InfoRow label={t.mac} value={device.mac} copyable />}
+                    {device.ieee_address && <InfoRow label={t.ieee} value={device.ieee_address} copyable />}
+                    {device.os && <InfoRow label={t.os} value={device.os} />}
+                    {typeValue && (
+                      <InfoRow
+                        label={t.type}
+                        value={locale === 'zh-CN' ? nodeTypeLabel(typeValue, locale) : typeValue}
+                      />
                     )}
                     {device.friendly_name && device.friendly_name !== device.hostname && (
-                      <InfoRow label="Name" value={device.friendly_name} />
+                      <InfoRow label={t.name} value={device.friendly_name} />
                     )}
-                    {device.vendor && <InfoRow label="Vendor" value={device.vendor} />}
-                    {device.model && <InfoRow label="Model" value={device.model} />}
-                    {device.device_subtype && <InfoRow label="Role" value={device.device_subtype} />}
-                    {device.lqi != null && <InfoRow label="LQI" value={String(device.lqi)} />}
+                    {device.vendor && <InfoRow label={t.vendor} value={device.vendor} />}
+                    {device.model && <InfoRow label={t.model} value={device.model} />}
+                    {device.device_subtype && <InfoRow label={t.role} value={device.device_subtype} />}
+                    {device.lqi != null && <InfoRow label={t.lqi} value={String(device.lqi)} />}
                     {!device.ip && !device.hostname && !device.mac && !device.ieee_address && (
-                      <Empty>Nothing identifying recorded yet.</Empty>
+                      <Empty>{t.emptyIdentity}</Empty>
                     )}
                   </div>
                 </Section>
@@ -811,7 +824,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 {/* Zigbee devices have no IP services — the section would always be empty. */}
                 {!isZigbee && (
                   <Section
-                    title={`Services found (${device.services.length})`}
+                    title={t.servicesFound(device.services.length)}
                     icon={Network}
                     action={
                       // Deep rescan: the fix for a device added before the
@@ -824,24 +837,24 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                             data-testid="device-rescan-stop"
                             className="flex items-center gap-1 text-[10px] text-destructive hover:text-destructive/80 transition-colors cursor-pointer"
                           >
-                            <Loader2 size={10} className="animate-spin" /> Scanning — stop
+                            <Loader2 size={10} className="animate-spin" /> {t.scanningStop}
                           </button>
                         ) : (
                           <button
                             onClick={() => setDeepScanOpen(true)}
                             disabled={rescanStarting}
                             data-testid="device-rescan"
-                            title="Pick a port range and refresh the services"
+                            title={t.deepScanTitle}
                             className="flex items-center gap-1 text-[10px] text-primary hover:text-primary/80 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            <Radar size={10} /> Deep scan
+                            <Radar size={10} /> {t.deepScan}
                           </button>
                         )
                       ) : undefined
                     }
                   >
                     {device.services.length === 0 ? (
-                      <Empty>No services detected</Empty>
+                      <Empty>{t.noServicesDetected}</Empty>
                     ) : (
                       <div className="flex flex-col gap-1.5 max-h-72 overflow-y-auto">
                         {device.services.map((svc, i) => (
@@ -871,39 +884,39 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
 
               {/* How it is watched, and what happened to it. */}
               <div className="flex flex-col gap-4 min-w-0" data-testid="device-column-operations">
-                <Section title="Monitoring" icon={HeartPulse}>
+                <Section title={t.monitoring} icon={HeartPulse}>
                   <div className="flex flex-col">
-                    {device.check_method ? (
+                    {checkMethodValue ? (
                       <InfoRow
-                        label="Check"
-                        value={device.check_target ? `${device.check_method} → ${device.check_target}` : device.check_method}
+                        label={t.check}
+                        value={device.check_target ? `${checkMethodValue} → ${device.check_target}` : checkMethodValue}
                       />
                     ) : (
-                      <Empty>Not monitored — pick a check method from Edit.</Empty>
+                      <Empty>{t.notMonitored}</Empty>
                     )}
-                    {device.response_time_ms != null && <InfoRow label="Response" value={`${device.response_time_ms} ms`} />}
-                    {device.discovery_source && <InfoRow label="Source" value={device.discovery_source.toUpperCase()} />}
+                    {device.response_time_ms != null && <InfoRow label={t.response} value={`${device.response_time_ms} ms`} />}
+                    {device.discovery_source && <InfoRow label={t.source} value={device.discovery_source.toUpperCase()} />}
                     {device.canvas_count != null && device.canvas_count > 0 && (
-                      <InfoRow label="Canvases" value={String(device.canvas_count)} />
+                      <InfoRow label={t.canvases} value={String(device.canvas_count)} />
                     )}
                   </div>
                 </Section>
 
-                <Section title="Activity" icon={History}>
+                <Section title={t.activity} icon={History}>
                   <div className="flex flex-col">
                     {timestamps.length === 0 ? (
-                      <Empty>No activity recorded.</Empty>
+                      <Empty>{t.noActivity}</Empty>
                     ) : (
-                      timestamps.map((t) => <TimeRow key={t.label} label={t.label} iso={t.iso} />)
+                      timestamps.map((ts) => <TimeRow key={ts.label} label={ts.label} iso={ts.iso} />)
                     )}
                   </div>
                 </Section>
 
-                <Section title="Notes" icon={StickyNote}>
+                <Section title={t.notes} icon={StickyNote}>
                   {device.notes ? (
                     <p className="text-xs text-foreground/80 whitespace-pre-wrap">{device.notes}</p>
                   ) : (
-                    <Empty>No notes.</Empty>
+                    <Empty>{t.noNotes}</Empty>
                   )}
                 </Section>
               </div>
@@ -911,7 +924,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
               {/* What the user curated. */}
               <div className="flex flex-col gap-4 min-w-0" data-testid="device-column-curation">
                 <Section
-                  title={`Properties${device.properties && device.properties.length > 0 ? ` (${device.properties.length})` : ''}`}
+                  title={t.propertiesTitle(device.properties?.length ?? 0)}
                   icon={Tags}
                 >
                   {device.properties && device.properties.length > 0 ? (
@@ -924,7 +937,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                       ))}
                     </div>
                   ) : (
-                    <Empty>No properties.</Empty>
+                    <Empty>{t.noProperties}</Empty>
                   )}
                 </Section>
 
@@ -937,10 +950,10 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
               from a mount. */}
           {rackModel && (
             <div className="mt-4">
-              <Section title="Rack faceplate" icon={Server}>
+              <Section title={t.rackFaceplate} icon={Server}>
                 <DeviceFaceplateEditor
                   value={rackModel}
-                  label={device.label || device.hostname || device.ip || 'device'}
+                  label={device.label || device.hostname || device.ip || t.deviceFallback}
                   status={plateStatus}
                   editable={editing}
                   onChange={setRackModel}
@@ -955,15 +968,15 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
         <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-3 border-t border-border bg-popover">
           <p className="text-[11px] text-muted-foreground/70 min-w-0 truncate">
             {editing
-              ? 'These facts belong to the device — every canvas drawing it follows.'
+              ? t.footerEditing
               : rackOnly
-                ? 'Rack gear — mounted from a rack canvas, never placed on a logical one.'
-                : 'One device, one row. Editing here updates every canvas drawing it.'}
+                ? t.footerRack
+                : t.footerView}
           </p>
           {editing ? (
             <div className="flex items-center gap-2 shrink-0">
               <Button size="sm" variant="ghost" onClick={handleCancel} className="text-muted-foreground hover:text-foreground">
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 size="sm"
@@ -971,7 +984,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 onClick={handleSave}
                 disabled={saving}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t.saving : t.save}
               </Button>
             </div>
           ) : (
@@ -982,7 +995,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 className="text-muted-foreground hover:text-foreground hover:bg-border"
                 onClick={handleHide}
               >
-                Hide
+                {t.hide}
               </Button>
               <Button
                 size="sm"
@@ -990,7 +1003,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                 className="text-destructive hover:text-destructive hover:bg-destructive/10"
                 onClick={handleIgnore}
               >
-                Delete
+                {t.delete}
               </Button>
               {/* Rack gear is mounted from a rack canvas, never placed on a
                   logical one — so it gets no canvas button at all. */}
@@ -1000,7 +1013,7 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
                   className="bg-success/15 text-success hover:bg-success/25 border border-success/30"
                   onClick={handleApprove}
                 >
-                  Put in current Canvas
+                  {t.putInCurrentCanvas}
                 </Button>
               )}
             </div>
@@ -1023,8 +1036,8 @@ export function InventoryDeviceModal({ device, onClose, onApprove, onHide, onIgn
             onClose={() => setSvcModal(null)}
             onSubmit={handleSubmitService}
             initial={svcModal.form}
-            title={svcModal.index === null ? 'Add Service' : 'Edit Service'}
-            confirmLabel={svcModal.index === null ? 'Add' : 'Save'}
+            title={svcModal.index === null ? t.addServiceTitle : t.editServiceTitle}
+            confirmLabel={svcModal.index === null ? t.confirmAdd : t.save}
           />
         )}
       </DialogContent>

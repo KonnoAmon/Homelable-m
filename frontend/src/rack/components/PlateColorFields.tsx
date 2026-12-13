@@ -11,6 +11,8 @@ import { RotateCcw } from 'lucide-react'
 import { getFaceplate, hasPortBay } from '../faceplates'
 import { plateTextColor } from '../plateColors'
 import { useRackPalette } from '../rackTheme'
+import { useLocale } from '@/lib/locale'
+import { rackPortsMessages } from '@/i18n/rackPorts'
 
 export interface PlateColors {
   color: string | null
@@ -36,6 +38,8 @@ function pickerValue(color: string): string {
 }
 
 function ColorRow({ name, inputLabel, resetLabel, value, fallback, onChange }: RowProps) {
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
   const shown = value ?? fallback
   return (
     <div className="flex h-9 items-center gap-3 rounded-md border border-border bg-background px-2.5">
@@ -57,18 +61,18 @@ function ColorRow({ name, inputLabel, resetLabel, value, fallback, onChange }: R
       <span
         className={`truncate font-mono text-xs ${value ? 'text-foreground' : 'text-muted-foreground'}`}
       >
-        {value ?? 'Auto'}
+        {value ?? t.automatic}
       </span>
       {value && (
         <button
           type="button"
           aria-label={resetLabel}
-          title="Back to automatic"
+          title={t.backToAutomatic}
           onClick={() => onChange(null)}
           className="ml-auto flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-secondary hover:text-foreground"
         >
           <RotateCcw size={11} />
-          Reset
+          {t.reset}
         </button>
       )}
     </div>
@@ -85,6 +89,8 @@ export function PlateColorFields({
   onChange: (patch: Partial<PlateColors>) => void
 }) {
   const palette = useRackPalette()
+  const locale = useLocale()
+  const t = rackPortsMessages[locale]
   const template = getFaceplate(faceplateId)
   const panel = template.elements.find((e) => e.kind === 'panel')
   const strip = template.elements.find((e) => e.kind === 'strip')
@@ -94,16 +100,16 @@ export function PlateColorFields({
   return (
     <div className="flex flex-col gap-1.5">
       <ColorRow
-        name="Panel"
-        inputLabel="Colour override"
+        name={t.panel}
+        inputLabel={t.colourOverride}
         value={value.color}
         fallback={defaultFill}
         onChange={(color) => onChange({ color })}
       />
       <ColorRow
-        name="Label"
-        inputLabel="Label colour"
-        resetLabel="Reset label colour"
+        name={t.labelField}
+        inputLabel={t.labelColour}
+        resetLabel={t.resetLabelColour}
         value={value.textColor}
         // Auto follows the panel: recolour it and the label ink follows.
         fallback={plateTextColor(fill, palette.text)}
@@ -111,9 +117,9 @@ export function PlateColorFields({
       />
       {hasPortBay(faceplateId) && strip?.kind === 'strip' && (
         <ColorRow
-          name="Port bay"
-          inputLabel="Port bay colour"
-          resetLabel="Reset port bay colour"
+          name={t.portBay}
+          inputLabel={t.portBayColour}
+          resetLabel={t.resetPortBayColour}
           value={value.bayColor}
           fallback={strip.fill}
           onChange={(bayColor) => onChange({ bayColor })}

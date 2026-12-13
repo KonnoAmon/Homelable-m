@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { THEMES, THEME_ORDER, type ThemeId } from '@/utils/themes'
 import { useThemeStore, type InterfaceTheme } from '@/stores/themeStore'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale } from '@/lib/locale'
+import { stylesMessages, themeDescription, interfaceOption } from '@/i18n/styles'
 import { CustomStyleModal } from './CustomStyleModal'
 
 // Node-type accent colors to display as preview swatches
@@ -21,6 +23,8 @@ interface ThemeCardProps {
 }
 
 function ThemeCard({ themeId, selected, onClick, onKeyDown, buttonRef, onEdit }: ThemeCardProps) {
+  const locale = useLocale()
+  const m = stylesMessages[locale]
   const { customStyle } = useThemeStore()
   const preset = THEMES[themeId]
   const c = preset.colors
@@ -96,7 +100,7 @@ function ThemeCard({ themeId, selected, onClick, onKeyDown, buttonRef, onEdit }:
           className="text-xs leading-snug mt-1 line-clamp-3 whitespace-normal wrap-break-word overflow-hidden min-h-12"
           style={{ color: c.nodeSubtextColor }}
         >
-          {preset.description}
+          {themeDescription(themeId, locale)}
         </div>
       </button>
 
@@ -105,7 +109,7 @@ function ThemeCard({ themeId, selected, onClick, onKeyDown, buttonRef, onEdit }:
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onEdit() }}
-          title="Edit custom style"
+          title={m.editCustomStyle}
           className="absolute bottom-2 right-2 flex items-center justify-center w-6 h-6 rounded-md transition-colors"
           style={{
             background: c.nodeCardBackground,
@@ -120,12 +124,7 @@ function ThemeCard({ themeId, selected, onClick, onKeyDown, buttonRef, onEdit }:
   )
 }
 
-const INTERFACE_OPTIONS: { id: InterfaceTheme; label: string; title: string }[] = [
-  { id: 'classic', label: 'Classic', title: 'The original always-dark Homelable look' },
-  { id: 'dark', label: 'Dark', title: 'Flat dark interface' },
-  { id: 'light', label: 'Light', title: 'Flat light interface' },
-  { id: 'system', label: 'Auto', title: 'Dark or light, following your system setting' },
-]
+const INTERFACE_OPTION_IDS: InterfaceTheme[] = ['classic', 'dark', 'light', 'system']
 
 interface ThemeModalProps {
   open: boolean
@@ -133,6 +132,8 @@ interface ThemeModalProps {
 }
 
 export function ThemeModal({ open, onClose }: ThemeModalProps) {
+  const locale = useLocale()
+  const m = stylesMessages[locale]
   const { activeTheme, setTheme, interfaceTheme, setInterfaceTheme } = useThemeStore()
   const { markUnsaved } = useCanvasStore()
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([])
@@ -175,7 +176,7 @@ export function ThemeModal({ open, onClose }: ThemeModalProps) {
     setTheme(selected)
     markUnsaved()
     onClose()
-    toast.info('Style applied — save your canvas to make it permanent', { duration: 5000 })
+    toast.info(m.toastStyleApplied, { duration: 5000 })
   }
 
   const handleCancel = () => {
@@ -188,30 +189,33 @@ export function ThemeModal({ open, onClose }: ThemeModalProps) {
       <Dialog open={open} onOpenChange={(o) => { if (!o) handleCancel() }}>
         <DialogContent className="bg-popover border-border w-fit max-w-[calc(100%-2rem)] sm:max-w-[50vw]">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Choose Canvas Style</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">{m.themeTitle}</DialogTitle>
           </DialogHeader>
 
           {/* The chrome's look: applies at once, per browser — not saved with the canvas. */}
           <div className="flex items-center justify-between gap-3 text-xs">
-            <span className="text-muted-foreground">Interface</span>
-            <div role="radiogroup" aria-label="Interface theme" className="flex rounded-md border border-border overflow-hidden">
-              {INTERFACE_OPTIONS.map(({ id, label, title }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={interfaceTheme === id}
-                  title={title}
-                  onClick={() => setInterfaceTheme(id)}
-                  className={`px-2.5 py-1 transition-colors cursor-pointer ${interfaceTheme === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                >
-                  {label}
-                </button>
-              ))}
+            <span className="text-muted-foreground">{m.interface}</span>
+            <div role="radiogroup" aria-label={m.interfaceAria} className="flex rounded-md border border-border overflow-hidden">
+              {INTERFACE_OPTION_IDS.map((id) => {
+                const option = interfaceOption(id, locale)
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={interfaceTheme === id}
+                    title={option.title}
+                    onClick={() => setInterfaceTheme(id)}
+                    className={`px-2.5 py-1 transition-colors cursor-pointer ${interfaceTheme === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {option.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
 
-          <div className="text-xs text-muted-foreground -mb-1">Canvas</div>
+          <div className="text-xs text-muted-foreground -mb-1">{m.canvas}</div>
           <div className="flex items-stretch flex-nowrap gap-3 py-1 overflow-x-auto overflow-y-hidden pb-2 pr-1">
             {THEME_ORDER.map((id, index) => (
               <div key={id} className="shrink-0 w-30 md:w-24 h-full">
@@ -235,7 +239,7 @@ export function ThemeModal({ open, onClose }: ThemeModalProps) {
               className="text-muted-foreground hover:text-foreground"
               onClick={handleCancel}
             >
-              Cancel
+              {m.cancel}
             </Button>
             <Button
               type="button"
@@ -248,7 +252,7 @@ export function ThemeModal({ open, onClose }: ThemeModalProps) {
               }
               onClick={handleApply}
             >
-              Apply Style
+              {m.applyStyle}
             </Button>
           </div>
         </DialogContent>

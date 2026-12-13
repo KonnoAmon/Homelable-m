@@ -11,6 +11,10 @@ import {
   type InventorySort, type InventorySortKey,
 } from '@/utils/inventorySort'
 import { badgeInk, badgeStyle } from '@/utils/badgeColor'
+import { useLocale } from '@/lib/locale'
+import { inventoryListsMessages } from '@/i18n/inventoryLists'
+import { inventoryMessages } from '@/i18n/inventory'
+import { nodeTypeLabel } from '@/i18n/nodeTypes'
 
 const COLUMNS: { key: InventorySortKey; label: string; className?: string }[] = [
   { key: 'name', label: 'Name' },
@@ -39,11 +43,12 @@ interface InventoryTableProps {
 export function InventoryTable({
   devices, sort, onSort, selectMode, selectedIds, highlightId, highlightRef, onRowClick,
 }: InventoryTableProps) {
+  const t = inventoryListsMessages[useLocale()]
   return (
     <table className="w-full text-xs border-collapse" data-testid="inventory-table">
       <thead className="sticky top-0 z-10 bg-background">
         <tr className="border-b border-border text-left text-muted-foreground">
-          {selectMode && <th className="w-8 px-2 py-2" aria-label="Selected" />}
+          {selectMode && <th className="w-8 px-2 py-2" aria-label={t.selected} />}
           {COLUMNS.map((c) => {
             const active = sort.key === c.key
             const Arrow = !active ? ChevronsUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
@@ -59,7 +64,7 @@ export function InventoryTable({
                   onClick={() => onSort(c.key)}
                   className={`inline-flex items-center gap-1 cursor-pointer transition-colors hover:text-foreground ${active ? 'text-foreground' : ''}`}
                 >
-                  {c.label}
+                  {t.columns[c.key]}
                   <Arrow size={12} className={active ? 'text-primary' : 'opacity-40'} />
                 </button>
               </th>
@@ -94,6 +99,9 @@ interface InventoryRowProps {
 }
 
 function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onClick }: InventoryRowProps) {
+  const locale = useLocale()
+  const t = inventoryListsMessages[locale]
+  const sourceLabels = inventoryMessages[locale].sourceLabels
   const roleType = deviceType(device) ?? 'generic'
   const Icon = NODE_TYPE_DEFAULT_ICONS[roleType] ?? NODE_TYPE_DEFAULT_ICONS.generic
   const activeTheme = useThemeStore((s) => s.activeTheme)
@@ -135,7 +143,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
             checked={selected}
             readOnly
             tabIndex={-1}
-            aria-label={`Select ${label}`}
+            aria-label={t.selectDevice(label)}
             className="accent-primary pointer-events-none"
           />
         </td>
@@ -149,7 +157,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
       </td>
       <td className="px-2 py-1.5 whitespace-nowrap">
         {roleType !== 'generic' ? (
-          <span className="font-mono uppercase text-[10px]" style={{ color: badgeInk(roleColor) }}>{roleType}</span>
+          <span className="font-mono uppercase text-[10px]" style={{ color: badgeInk(roleColor) }}>{nodeTypeLabel(roleType, locale)}</span>
         ) : (
           <Empty />
         )}
@@ -162,7 +170,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
               className="text-[9px] font-mono px-1.5 py-0.5 rounded uppercase tracking-wider"
               style={badgeStyle(SOURCE_META[b].color)}
             >
-              {SOURCE_META[b].label}
+              {sourceLabels[b]}
             </span>
           ))}
         </div>
@@ -177,7 +185,7 @@ function InventoryRow({ device, selectMode, selected, highlighted, rowRef, onCli
         {canvasCount > 0 ? (
           <span
             className="inline-flex items-center gap-1 text-primary font-medium"
-            title={`On ${canvasCount} canvas${canvasCount !== 1 ? 'es' : ''}`}
+            title={t.canvasCountTitle(canvasCount)}
           >
             <Layers size={11} />{canvasCount}
           </span>

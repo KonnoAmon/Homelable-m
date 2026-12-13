@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { scanApi, type DeepScanConfig } from '@/api/client'
+import { useLocale, getLocale } from '@/lib/locale'
+import { historyLabelsMessages } from '@/i18n/historyLabels'
 import { toast } from 'sonner'
 
 interface ScanConfigModalProps {
@@ -16,6 +18,8 @@ interface ScanConfigModalProps {
 const DEEP_DEFAULTS: DeepScanConfig = { http_ranges: [], http_probe_enabled: false, verify_tls: false }
 
 export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalProps) {
+  const locale = useLocale()
+  const t = historyLabelsMessages[locale]
   const [ranges, setRanges] = useState<string[]>([''])
   const [saving, setSaving] = useState(false)
 
@@ -51,8 +55,9 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
     httpRangesText.split(',').map((r) => r.trim()).filter(Boolean)
 
   const handleScanNow = async () => {
+    const messages = historyLabelsMessages[getLocale()]
     const cleaned = ranges.map((r) => r.trim()).filter(Boolean)
-    if (cleaned.length === 0) { toast.error('Add at least one IP range'); return }
+    if (cleaned.length === 0) { toast.error(messages.addRangeFirst); return }
     setSaving(true)
     try {
       // Persist IP ranges; leave deep-scan defaults as configured in Options.
@@ -66,7 +71,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
       onScanNow()
       onClose()
     } catch {
-      toast.error('Failed to start scan')
+      toast.error(messages.scanStartFailed)
     } finally {
       setSaving(false)
     }
@@ -76,13 +81,13 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="bg-popover border-border max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-foreground">Scan Configuration</DialogTitle>
+          <DialogTitle className="text-foreground">{t.scanConfiguration}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           {/* IP Ranges */}
           <div className="space-y-2">
-            <Label className="text-sm text-muted-foreground">IP Ranges (CIDR)</Label>
+            <Label className="text-sm text-muted-foreground">{t.ipRanges}</Label>
             {ranges.map((r, i) => (
               <div key={i} className="flex gap-2">
                 <Input
@@ -101,6 +106,8 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
                   className="shrink-0 text-muted-foreground hover:text-destructive"
                   onClick={() => setRanges(ranges.filter((_, j) => j !== i))}
                   disabled={ranges.length === 1}
+                  aria-label={t.removeRange}
+                  title={t.removeRange}
                 >
                   <Trash2 size={14} />
                 </Button>
@@ -112,7 +119,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
               className="gap-1.5 text-muted-foreground hover:text-foreground"
               onClick={() => setRanges([...ranges, ''])}
             >
-              <Plus size={13} /> Add range
+              <Plus size={13} /> {t.addRange}
             </Button>
           </div>
 
@@ -124,18 +131,17 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
               className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
             >
               {deepOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              Deep Scan
+              {t.deepScan}
             </button>
 
             {deepOpen && (
               <div className="space-y-3 pl-1">
                 <p className="text-xs text-muted-foreground">
-                  Scan extra ports and probe HTTP services to identify apps on custom ports.
-                  Overrides the saved defaults for this scan only.
+                  {t.deepScanDescription}
                 </p>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Extra port ranges</Label>
+                  <Label className="text-xs text-muted-foreground">{t.extraPortRanges}</Label>
                   <Input
                     value={httpRangesText}
                     onChange={(e) => setHttpRangesText(e.target.value)}
@@ -151,7 +157,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
                     onChange={(e) => setHttpProbe(e.target.checked)}
                     className="accent-primary"
                   />
-                  Enable HTTP probe
+                  {t.enableHttpProbe}
                 </label>
 
                 <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
@@ -161,7 +167,7 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
                     onChange={(e) => setVerifyTls(e.target.checked)}
                     className="accent-primary"
                   />
-                  Verify TLS certificates
+                  {t.verifyTls}
                 </label>
               </div>
             )}
@@ -169,18 +175,18 @@ export function ScanConfigModal({ open, onClose, onScanNow }: ScanConfigModalPro
 
           <p className="text-xs text-muted-foreground flex items-center gap-1.5">
             <Settings size={11} />
-            Status check interval can be configured in the sidebar Settings.
+            {t.statusCheckHint}
           </p>
         </div>
 
         <DialogFooter className="gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{t.cancel}</Button>
           <Button
             onClick={handleScanNow}
             disabled={saving}
             style={{ background: '#00d4ff', color: '#0d1117' }}
           >
-            Scan Now
+            {t.scanNow}
           </Button>
         </DialogFooter>
       </DialogContent>

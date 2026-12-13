@@ -1,3 +1,6 @@
+import { shortcutsMessages } from '@/i18n/shortcuts'
+import type { Locale } from '@/lib/locale'
+
 /**
  * Declarative Getting Started steps.
  *
@@ -150,7 +153,22 @@ export const STEPS: TourStep[] = [
   },
 ]
 
+type StepText = { title: string; body: string; linkLabel?: string }
+
+function localizeStep(step: TourStep, locale: Locale): TourStep {
+  if (locale === 'en') return step
+  const text = (shortcutsMessages[locale].walkthroughSteps as Record<string, StepText>)[step.id]
+  if (!text) return step
+  return {
+    ...step,
+    title: text.title,
+    body: text.body,
+    link: step.link ? { ...step.link, label: text.linkLabel ?? step.link.label } : undefined,
+  }
+}
+
 /** Steps for the current build — backend-only steps are dropped in standalone. */
-export function getSteps(standalone: boolean): TourStep[] {
-  return STEPS.filter((s) => s.mode !== 'full' || !standalone)
+export function getSteps(standalone: boolean, locale: Locale = 'en'): TourStep[] {
+  const steps = STEPS.filter((s) => s.mode !== 'full' || !standalone)
+  return locale === 'en' ? steps : steps.map((step) => localizeStep(step, locale))
 }

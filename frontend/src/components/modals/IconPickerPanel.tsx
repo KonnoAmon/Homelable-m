@@ -2,6 +2,8 @@ import { createElement, useState } from 'react'
 import modalStyles from './modal-interactive.module.css'
 import { Input } from '@/components/ui/input'
 import { ICON_REGISTRY, ICON_CATEGORIES, isBrandIconKey, isUrlIconKey } from '@/utils/nodeIcons'
+import { useLocale } from '@/lib/locale'
+import { propertiesMessages, iconCategoryLabel } from '@/i18n/properties'
 import { BrandIconPicker } from './BrandIconPicker'
 import { CustomIconPicker } from './CustomIconPicker'
 
@@ -22,6 +24,8 @@ interface IconPickerPanelProps {
  * and custom image links.
  */
 export function IconPickerPanel({ value, onSelect, autoFocus, allowUpload }: IconPickerPanelProps) {
+  const locale = useLocale()
+  const t = propertiesMessages[locale]
   const [search, setSearch] = useState('')
   const [tab, setTab] = useState<'generic' | 'brand' | 'custom'>(
     isBrandIconKey(value) ? 'brand' : isUrlIconKey(value) ? 'custom' : 'generic',
@@ -34,15 +38,15 @@ export function IconPickerPanel({ value, onSelect, autoFocus, allowUpload }: Ico
 
   return (
     <div className="flex flex-col gap-2 p-2.5 rounded-md bg-background border border-border">
-      <div className="flex gap-1 mb-1" role="tablist" aria-label="Icon source">
+      <div className="flex gap-1 mb-1" role="tablist" aria-label={t.iconSource}>
         <button type="button" role="tab" aria-selected={tab === 'generic'} onClick={() => setTab('generic')} className={tabClass(tab === 'generic')}>
-          Generic
+          {t.generic}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'brand'} onClick={() => setTab('brand')} className={tabClass(tab === 'brand')}>
-          Brand
+          {t.brand}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'custom'} onClick={() => setTab('custom')} className={tabClass(tab === 'custom')}>
-          Custom
+          {t.custom}
         </button>
       </div>
 
@@ -55,7 +59,7 @@ export function IconPickerPanel({ value, onSelect, autoFocus, allowUpload }: Ico
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search icons…"
+            placeholder={t.searchIcons}
             className={`bg-secondary border-border text-xs h-7 ${modalStyles['modal-radius']}`}
             autoFocus={autoFocus}
           />
@@ -68,7 +72,7 @@ export function IconPickerPanel({ value, onSelect, autoFocus, allowUpload }: Ico
               if (entries.length === 0) return null
               return (
                 <div key={cat}>
-                  <p className="text-[9px] font-semibold text-muted-foreground/50 uppercase tracking-wider mb-1">{cat}</p>
+                  <p className="text-[9px] font-semibold text-muted-foreground/50 uppercase tracking-wider mb-1">{iconCategoryLabel(cat, locale)}</p>
                   <div className="grid grid-cols-7 gap-1">
                     {entries.map((entry) => {
                       const isSelected = value === entry.key
@@ -79,7 +83,7 @@ export function IconPickerPanel({ value, onSelect, autoFocus, allowUpload }: Ico
                           title={entry.label}
                           onClick={() => onSelect(isSelected ? undefined : entry.key)}
                           className={`flex items-center justify-center w-7 h-7 rounded transition-colors cursor-pointer ${modalStyles['modal-interactive']}`}
-                          aria-label={`Select icon ${entry.label}`}
+                          aria-label={t.selectIcon(entry.label)}
                           style={{
                             background: isSelected ? '#00d4ff22' : 'transparent',
                             border: isSelected ? '1px solid #00d4ff88' : '1px solid transparent',
