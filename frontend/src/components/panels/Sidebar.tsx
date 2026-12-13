@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2, Languages } from 'lucide-react'
+import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2, Languages, Container } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCanvasStore } from '@/stores/canvasStore'
@@ -33,9 +33,11 @@ interface SidebarProps {
   onOpenSettings: () => void
   onOpenHistory: () => void
   onOpenInventory: (deviceId?: string, status?: 'pending' | 'hidden') => void
+  /** Opens the offline container-manifest preview for the current network canvas. */
+  onOpenContainerImport?: () => void
 }
 
-export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenImports, onSave, onOpenSettings, onOpenHistory, onOpenInventory }: SidebarProps) {
+export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenImports, onSave, onOpenSettings, onOpenHistory, onOpenInventory, onOpenContainerImport }: SidebarProps) {
   const locale = useLocale()
   const t = sidebarMessages[locale]
   const [collapsed, setCollapsed] = useState(false)
@@ -363,6 +365,14 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
             <SidebarItem icon={Plus} label={t.addNode} collapsed={collapsed} onClick={onAddNode} dataTour="add-node" />
             <SidebarItem icon={Square} label={t.addZone} collapsed={collapsed} onClick={onAddGroupRect} dataTour="add-zone" />
             <SidebarItem icon={Type} label={t.addText} collapsed={collapsed} onClick={onAddText} dataTour="add-text" />
+            {view === 'canvas' && onOpenContainerImport && (
+              <SidebarItem
+                icon={Container}
+                label={t.containerManifest}
+                collapsed={collapsed}
+                onClick={onOpenContainerImport}
+              />
+            )}
           </>
         )}
         {!STANDALONE && !isRack && <SidebarItem icon={ScanLine} label={t.scanNetwork} collapsed={collapsed} onClick={handleScan} dataTour="scan-network" />}

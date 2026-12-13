@@ -2,7 +2,7 @@
 
 在浏览器里把路由器、交换机、服务器和 Docker 容器画在同一张图上。用 YAML 清单生成拓扑，拖动宿主机时，内部容器一起移动。再次导入时，新设备排在已有图的右侧，已摆好的设备保留原位。
 
-[使用示例与开发计划](docs/homelable-m.md) · [示例清单](frontend/src/data/homelable-m.yaml) · [MIT 许可证](LICENSE)
+[使用示例与开发计划](docs/homelable-m.md) · [容器清单](docs/container-manifest.md) · [示例清单](frontend/src/data/homelable-m.yaml) · [容器清单示例](frontend/src/data/containers.example.json) · [MIT 许可证](LICENSE)
 
 ## 运行离线演示
 

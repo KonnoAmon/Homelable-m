@@ -17,6 +17,7 @@ import { getServiceUrl } from '@/utils/serviceUrl'
 import { useLocale } from '@/lib/locale'
 import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import { nodeStatusLabel } from '@/i18n/nodeTypes'
+import { containerPropertyLabel, containerPropertyValueLabel } from '@/i18n/containerProperties'
 
 interface BaseNodeProps extends NodeProps<Node<NodeData>> {
   icon: LucideIcon
@@ -152,12 +153,14 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
             {visibleProperties.map((prop) => {
               const Icon = resolvePropertyIcon(prop.icon)
               const hasValue = Boolean(prop.value.trim())
+              const displayKey = containerPropertyLabel(prop.key, locale)
+              const displayValue = containerPropertyValueLabel(prop.key, prop.value, locale)
               return (
                 <div key={prop.key} className="flex items-center gap-1 font-mono text-[10px] min-w-0 overflow-hidden" style={{ color: theme.colors.nodeSubtextColor }}>
                   {Icon && <Icon size={9} className="shrink-0" />}
-                  <span className={hasValue ? 'truncate max-w-15 shrink-0' : 'truncate min-w-0'} title={prop.key}>{prop.key}</span>
+                  <span className={hasValue ? 'truncate max-w-15 shrink-0' : 'truncate min-w-0'} title={displayKey}>{displayKey}</span>
                   {hasValue && (
-                    <span className="truncate min-w-0" title={prop.value}>· {prop.value}</span>
+                    <span className="truncate min-w-0" title={displayValue}>· {displayValue}</span>
                   )}
                 </div>
               )

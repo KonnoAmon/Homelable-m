@@ -34,6 +34,7 @@ import { ZwaveImportModal } from '@/components/zwave/ZwaveImportModal'
 import { ProxmoxImportModal } from '@/components/proxmox/ProxmoxImportModal'
 import { UnraidImportModal } from '@/components/unraid/UnraidImportModal'
 import { UnifiImportModal } from '@/components/unifi/UnifiImportModal'
+import { ContainerImportModal } from '@/components/modals/ContainerImportModal'
 import { ImportSourceModal, type ImportSourceKey } from '@/components/modals/ImportSourceModal'
 import { GroupRectModal, type GroupRectFormData } from '@/components/modals/GroupRectModal'
 import { TextModal, type TextFormData } from '@/components/modals/TextModal'
@@ -174,6 +175,19 @@ export default function App() {
   const [unraidImportOpen, setUnraidImportOpen] = useState(false)
   const [unifiImportOpen, setUnifiImportOpen] = useState(false)
   const [importPickerOpen, setImportPickerOpen] = useState(false)
+  // The container preview belongs to the canvas it was opened on, so the state
+  // carries that design's id rather than a bare "open" flag.
+  const [containerImportDesignId, setContainerImportDesignId] = useState<string | null>(null)
+  // Once the recorded canvas no longer matches (design switch, view change, or a
+  // rack design), the dialog is dead. Clear our own stale state during render —
+  // React permits this for the component that owns the state — so switching back
+  // can't resurrect it.
+  if (
+    containerImportDesignId !== null &&
+    (containerImportDesignId !== activeDesignId || appView !== 'canvas' || isRackDesign)
+  ) {
+    setContainerImportDesignId(null)
+  }
 
   // Declare handleSave before the Ctrl+S effect so it is in scope.
   // Returns true on success, false on failure — the design-switch effect relies
@@ -1267,6 +1281,7 @@ export default function App() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenHistory={() => setScanHistoryOpen(true)}
             onOpenInventory={openInventoryModal}
+            onOpenContainerImport={() => setContainerImportDesignId(activeDesignId)}
           />
           <div className="flex flex-col flex-1 min-w-0">
             {loadError && (
@@ -1472,6 +1487,18 @@ export default function App() {
             onInventoryImported={() => openInventoryModal()}
           />
         )}
+
+        {/* Offline container manifests are available in both demo and hosted
+            modes; only the network canvas owns them. */}
+        {containerImportDesignId !== null &&
+          containerImportDesignId === activeDesignId &&
+          appView === 'canvas' &&
+          !isRackDesign && (
+            <ContainerImportModal
+              open={true}
+              onClose={() => setContainerImportDesignId(null)}
+            />
+          )}
 
         {!STANDALONE && (
           <ScanHistoryModal

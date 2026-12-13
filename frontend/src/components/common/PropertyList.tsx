@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { PROPERTY_ICONS, PROPERTY_ICON_NAMES, resolvePropertyIcon } from '@/utils/propertyIcons'
 import { useLocale } from '@/lib/locale'
 import { propertiesMessages } from '@/i18n/properties'
+import { containerPropertyLabel, containerPropertyValueLabel } from '@/i18n/containerProperties'
 import type { NodeProperty } from '@/types'
 
 export type PropForm = { key: string; value: string; icon: string | null; visible: boolean }
@@ -295,6 +296,8 @@ export function PropertyBadge({ prop, visibleLabel, draggable, isDragging, isDra
   const locale = useLocale()
   const t = propertiesMessages[locale]
   const Icon = resolvePropertyIcon(prop.icon)
+  const displayKey = containerPropertyLabel(prop.key, locale)
+  const displayValue = containerPropertyValueLabel(prop.key, prop.value, locale)
   const where = (visibleLabel ?? t.showOnNode)
     .replace(/^Show on /i, '')
     .replace(/^在/, '')
@@ -321,9 +324,9 @@ export function PropertyBadge({ prop, visibleLabel, draggable, isDragging, isDra
           </span>
         )}
         {Icon && createElement(Icon, { size: 11, className: 'shrink-0 text-muted-foreground' })}
-        <span className="font-medium truncate text-foreground" title={prop.key}>{prop.key}</span>
+        <span className="font-medium truncate text-foreground" title={displayKey}>{displayKey}</span>
         {prop.value.trim() && (
-          <span className="text-muted-foreground truncate" title={prop.value}>· {prop.value}</span>
+          <span className="text-muted-foreground truncate" title={displayValue}>· {displayValue}</span>
         )}
       </div>
       <div className="flex items-center gap-1 shrink-0">
