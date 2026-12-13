@@ -25,6 +25,20 @@ npm run dev:demo
 - 导入[分层示例](frontend/src/data/deployment.example.yaml)，打开 **部署关系** 搜索“订单 API”，可以从虚拟化平台一路定位到虚拟机里的容器。切换层级不会改写布局。
 - 在 **容器清单** 里分别为“应用服务器”和“Docker 主机”选择 `demo` 和 `demo-edge`，获取预览后勾选 **记住此宿主机的数据源**，确认导入并保存。两台主机可以独立同步和停止。重新打开画布只恢复绑定，需手动开启同步。
 
+## 在线演示（GitHub Pages）
+
+[打开 Homelable-m 在线画布](https://konnoamon.github.io/Homelable-m/)。页面使用虚构样例，支持导入、拖动和保存。画布只保存在当前浏览器里，换设备或更换浏览器不会同步。公开演示没有后台登录和真实 Docker 数据源，请勿填入凭据或敏感信息。
+
+在 macOS 或 Linux 上，从仓库根目录执行以下命令即可重新构建静态页面。
+
+```bash
+cd frontend
+npm ci
+npm run build:pages
+```
+
+脚本按 `/Homelable-m/` 路径构建独立版，关闭版本查询，并生成 `frontend/dist/.nojekyll`。更新网站时，将 `frontend/dist` 下的全部内容（含 `.nojekyll` 和 `LICENSE.txt`）发布到 `gh-pages` 分支根目录。只更新 `homelable-m/main` 不会触发网站重建。
+
 ## 在本机用 Docker Compose 部署
 
 从本分支仓库根目录运行以下命令，先按提示设置管理员账号和密码。详细要求、更新及备份步骤见[中文部署指南](docs/deploy-zh.md)。
