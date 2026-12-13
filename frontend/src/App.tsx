@@ -1,6 +1,8 @@
 import { useEffect, useCallback, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import { ReactFlowProvider, type Connection, type Edge } from '@xyflow/react'
 import { type Node } from '@xyflow/react'
+import { useLocale } from '@/lib/locale'
+import { canvasMessages, getCanvasMessages } from '@/i18n/canvas'
 import { applyDagreLayout } from '@/utils/layout'
 import { groupIntoZones, liftEdgesToTopLevel, type AutoLayoutMode } from '@/utils/zoneGrouping'
 import { serializeNode, serializeEdge, deserializeApiCanvas, migrateClusterHandles, type ApiNode, type ApiEdge } from '@/utils/canvasSerializer'
@@ -82,6 +84,7 @@ const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
 const LOCAL_DEMO = STANDALONE && import.meta.env.MODE === 'homelable-m'
 
 export default function App() {
+  const t = canvasMessages[useLocale()]
   const { loadCanvas, applyLayout, markSaved, markUnsaved, hasUnsavedChanges, editSeq, selectedNodeId, selectedNodeIds, addNode, updateNode, deleteNode, onConnect, updateEdge, deleteEdge, setProxmoxContainerMode, setNodeZIndex, editingGroupRectId, setEditingGroupRectId, editingTextId, setEditingTextId, nodes, edges, snapshotHistory, undo, redo, addNodesToGroup, addNodesToContainer, addNodesToZone, importZoneSubnet, floorMap, setFloorMap } = useCanvasStore()
   const canvasRef = useRef<HTMLDivElement>(null)
   const { isAuthenticated, isInitialized } = useAuthStore()
@@ -184,9 +187,9 @@ export default function App() {
         // the store refuses rather than writing under whichever one it holds.
         const ok = await useRackStore.getState().save(saveDesignId)
         if (ok) {
-          if (!options?.silent) toast.success('Rack canvas saved')
+          if (!options?.silent) toast.success(getCanvasMessages().rackSaved)
         } else {
-          toast.error('Save failed')
+          toast.error(getCanvasMessages().saveFailed)
         }
         return ok
       }
@@ -195,7 +198,7 @@ export default function App() {
         // Floor plans are backend-only (upload/serve), so standalone never persists one.
         standaloneStorage.saveCanvas(saveDesignId, { nodes, edges, theme_id: activeTheme, custom_style: customStyle })
         markSaved()
-        if (!options?.silent) toast.success('Canvas saved')
+        if (!options?.silent) toast.success(getCanvasMessages().saved)
         return true
       }
       // Read the baseline at save time (not through the render-time destructure)
@@ -207,10 +210,10 @@ export default function App() {
       if (floorMap) viewport.floor_map = floorMap
       await canvasApi.save({ nodes: nodesToSave, edges: edgesToSave, viewport, custom_style: customStyle, design_id: saveDesignId })
       markSaved()
-      if (!options?.silent) toast.success('Canvas saved')
+      if (!options?.silent) toast.success(getCanvasMessages().saved)
       return true
     } catch {
-      toast.error('Save failed')
+      toast.error(getCanvasMessages().saveFailed)
       return false
     }
   }, [nodes, edges, markSaved, activeTheme, customStyle, activeDesignId, floorMap, designTypeOf])
@@ -244,7 +247,7 @@ export default function App() {
       // Leave the on-screen canvas and provenance untouched so an autosave can't
       // clobber real data with an empty canvas.
       setLoadError(true)
-      toast.error('Could not load canvas — backend not responding')
+      toast.error(getCanvasMessages().loadFailed)
       return
     }
     const { nodes: apiNodes, edges: apiEdges } = res.data
@@ -365,7 +368,7 @@ export default function App() {
       // Backend unreachable/errored — surface it. Do NOT seed the demo: that would
       // hide a real outage behind a fake "new account" canvas.
       setLoadError(true)
-      toast.error('Could not reach backend — check the server and retry')
+      toast.error(getCanvasMessages().unreachable)
     }
   }, [setDesigns, setActiveDesign, loadAnyDesign, activeDesignId])
 
@@ -495,7 +498,7 @@ export default function App() {
             // Save failed: don't load the new design — that would overwrite the
             // unsaved in-memory canvas. Revert the selection back to the old
             // design so the UI matches the data still on screen.
-            toast.error('Switch cancelled — unsaved changes kept')
+            toast.error(getCanvasMessages().switchCancelled)
             revertingRef.current = true
             setActiveDesign(oldId)
           }
@@ -545,7 +548,7 @@ export default function App() {
     async (deviceId: string, label: string) => {
       setAppView('documentation')
       const ok = await useDocsStore.getState().openForDevice(deviceId, label)
-      if (!ok) toast.error('Could not open the documentation for that device')
+      if (!ok) toast.error(getCanvasMessages().openDocFailed)
     },
     [setAppView],
   )
@@ -613,7 +616,7 @@ export default function App() {
       ...(isContainerNode ? { width: 300, height: 200 } : {}),
     }
     addNode(newNode)
-    toast.success(`Added "${data.label}"`)
+    toast.success(getCanvasMessages().added(newNode.data.label))
   }, [addNode, nodes, snapshotHistory])
 
   // Subnet import is a one-shot action on an existing zone, so on the Add modal
@@ -628,8 +631,8 @@ export default function App() {
   )
 
   const reportSubnetImport = useCallback((moved: number, cidr: string) => {
-    if (moved === 0) toast.info(`No unparented device in ${cidr}`)
-    else toast.success(`Moved ${moved} device${moved > 1 ? 's' : ''} from ${cidr} into the zone`)
+    if (moved === 0) toast.info(getCanvasMessages().noUnparented(cidr))
+    else toast.success(getCanvasMessages().moved(moved, cidr))
   }, [])
 
   const handleImportSubnetIntoZone = useCallback((zoneId: string, cidr: string) => {
@@ -819,7 +822,7 @@ export default function App() {
       // applyLayout keeps undo history so the user can revert an accidental
       // Auto Layout (#280); loadCanvas would wipe it.
       applyLayout(laid, edges)
-      toast.success('Canvas auto-arranged')
+      toast.success(getCanvasMessages().arranged)
       return
     }
     // Subnet zones follow the configured scan ranges, so a /23 LAN is one zone
@@ -830,7 +833,8 @@ export default function App() {
     }
     const grouped = groupIntoZones(nodes, mode, undefined, ranges)
     if (grouped.moved === 0) {
-      toast.info(mode === 'subnet' ? 'No free device with an IPv4 address to group' : 'No free device to group')
+      const messages = getCanvasMessages()
+      toast.info(mode === 'subnet' ? messages.noIPv4 : messages.noDevices)
       return
     }
     // Dagre sees top-level boxes only: the edges are lifted onto the zones for
@@ -839,32 +843,29 @@ export default function App() {
     const laid = applyDagreLayout(grouped.nodes, liftEdgesToTopLevel(grouped.nodes, edges))
     applyLayout(laid, edges)
     const zones = grouped.zonesCreated
-    toast.success(
-      `Grouped ${grouped.moved} device${grouped.moved > 1 ? 's' : ''}`
-      + (zones > 0 ? ` into ${zones} new zone${zones > 1 ? 's' : ''}` : ' into existing zones'),
-    )
+    toast.success(getCanvasMessages().grouped(grouped.moved, zones))
   }, [nodes, edges, applyLayout])
 
   const handleExportYaml = useCallback(() => {
-    if (nodes.length === 0) { toast.error('No nodes to export'); return }
+    if (nodes.length === 0) { toast.error(getCanvasMessages().empty); return }
     const content = exportCanvasToYaml(nodes, edges)
     downloadYaml(content)
-    toast.success('Canvas exported as YAML')
+    toast.success(getCanvasMessages().exported)
   }, [nodes, edges])
 
   const handleImportYaml = useCallback((content: string) => {
     try {
       const { nodes: merged, edges: mergedEdges, imported } = parseYamlToCanvas(content, nodes, edges)
       if (!imported) {
-        toast.info('No new nodes to import')
+        toast.info(getCanvasMessages().noNewNodes)
         return
       }
       // applyLayout keeps undo history so an import can be reverted; loadCanvas
       // would wipe it (#280).
       applyLayout(merged, mergedEdges)
-      toast.success(`Imported ${imported} node${imported !== 1 ? 's' : ''}`)
+      toast.success(getCanvasMessages().imported(imported))
     } catch (err) {
-      toast.error(`Import failed: ${err instanceof Error ? err.message : String(err)}`)
+      toast.error(getCanvasMessages().importFailed(err instanceof Error ? err.message : String(err)))
     }
   }, [nodes, edges, applyLayout])
 
@@ -884,20 +885,20 @@ export default function App() {
     try {
       const res = await liveviewApi.getConfig()
       if (!res.data.enabled || !res.data.key) {
-        toast.error('Live view is disabled — set LIVEVIEW_KEY in the backend .env')
+        toast.error(getCanvasMessages().viewDisabled)
         return
       }
       const params = new URLSearchParams({ key: res.data.key })
       if (activeDesignId) params.set('design', activeDesignId)
       window.open(withBase(`view?${params.toString()}`), '_blank', 'noopener,noreferrer')
     } catch {
-      toast.error('Failed to open live view')
+      toast.error(getCanvasMessages().viewFailed)
     }
   }, [activeDesignId])
 
   const handleExport = useCallback(() => {
     const el = canvasRef.current?.querySelector<HTMLElement>('.react-flow')
-    if (!el) { toast.error('Canvas not ready'); return }
+    if (!el) { toast.error(getCanvasMessages().notReady); return }
     setExportModalOpen(true)
   }, [])
 
@@ -1243,7 +1244,7 @@ export default function App() {
   if (!STANDALONE && !isInitialized) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        Loading authentication…
+        {t.loadingAuth}
       </div>
     )
   }
@@ -1273,19 +1274,19 @@ export default function App() {
                 role="alert"
                 className="flex items-center justify-between gap-3 bg-[#3d1418] border-b border-destructive px-4 py-2 text-sm text-[#ffa198]"
               >
-                <span>Backend not responding — the canvas could not be loaded.</span>
+                <span>{t.loadError}</span>
                 <button
                   type="button"
                   onClick={handleRetryLoad}
                   className="rounded border border-destructive px-2 py-0.5 text-[#ffa198] hover:bg-destructive/20"
                 >
-                  Retry
+                  {t.retry}
                 </button>
               </div>
             )}
             {appView === 'documentation' ? (
               <Suspense
-                fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">Loading documentation…</div>}
+                fallback={<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">{t.loadingDocs}</div>}
               >
                 <DocumentationView />
               </Suspense>
@@ -1407,7 +1408,7 @@ export default function App() {
             open={scanConfigOpen}
             onClose={() => setScanConfigOpen(false)}
             onScanNow={() => {
-              toast.success('Network scan started — check Scan History for results')
+              toast.success(getCanvasMessages().scanStarted)
             }}
           />
         )}
@@ -1426,7 +1427,7 @@ export default function App() {
             onClose={() => setZigbeeImportOpen(false)}
             onAddToCanvas={handleZigbeeAddToCanvas}
             onInventoryImported={() => {
-              toast.success('Zigbee import started — check Scan History for results')
+              toast.success(getCanvasMessages().importStarted('Zigbee'))
             }}
           />
         )}
@@ -1437,7 +1438,7 @@ export default function App() {
             onClose={() => setZwaveImportOpen(false)}
             onAddToCanvas={handleZwaveAddToCanvas}
             onInventoryImported={() => {
-              toast.success('Z-Wave import started — check Scan History for results')
+              toast.success(getCanvasMessages().importStarted('Z-Wave'))
             }}
           />
         )}
@@ -1448,7 +1449,7 @@ export default function App() {
             onClose={() => setProxmoxImportOpen(false)}
             onAddToCanvas={handleProxmoxAddToCanvas}
             onInventoryImported={() => {
-              toast.success('Proxmox import started — check Scan History for results')
+              toast.success(getCanvasMessages().importStarted('Proxmox'))
             }}
           />
         )}
@@ -1459,7 +1460,7 @@ export default function App() {
             onClose={() => setUnraidImportOpen(false)}
             onAddToCanvas={handleUnraidAddToCanvas}
             onInventoryImported={() => {
-              toast.success('Unraid import started - check Scan History for results')
+              toast.success(getCanvasMessages().importStarted('Unraid'))
             }}
           />
         )}

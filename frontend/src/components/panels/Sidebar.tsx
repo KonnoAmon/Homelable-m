@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2 } from 'lucide-react'
+import { Plus, Save, ScanLine, ChevronLeft, ChevronRight, LayoutDashboard, Clock, Square, Settings, LogOut, Download, Type, PlusCircle, Pencil, Trash2, ChevronUp, ChevronDown, Rows3, BookOpen, Loader2, Languages } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCanvasStore } from '@/stores/canvasStore'
@@ -18,6 +18,8 @@ import type { Design } from '@/types'
 import { toast } from 'sonner'
 import { useLatestRelease } from '@/hooks/useLatestRelease'
 import { useScanRunning } from '@/hooks/useScanRunning'
+import { useLocale, useLocaleStore } from '@/lib/locale'
+import { sidebarMessages } from '@/i18n/sidebar'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
 
@@ -34,6 +36,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenImports, onSave, onOpenSettings, onOpenHistory, onOpenInventory }: SidebarProps) {
+  const locale = useLocale()
+  const t = sidebarMessages[locale]
   const [collapsed, setCollapsed] = useState(false)
   const logout = useAuthStore((s) => s.logout)
   const { designs, activeDesignId, activeDesignType, setActiveDesign, addDesign, updateDesign, removeDesign, reorderDesigns } = useDesignStore()
@@ -59,9 +63,9 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       await authApi.logout()
       logout()
     } catch {
-      toast.error('Could not end the current session')
+      toast.error(t.endSessionFailed)
     }
-  }, [logout])
+  }, [logout, t])
 
   const openDesignModal = useCallback((m: { mode: 'create' | 'edit'; design?: Design }) => {
     setOpenSeq((s) => s + 1)
@@ -100,13 +104,13 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       }
       setDesignModal(null)
     } catch {
-      toast.error(designModal.mode === 'create' ? 'Failed to create canvas' : 'Failed to update canvas')
+      toast.error(designModal.mode === 'create' ? t.createCanvasFailed : t.updateCanvasFailed)
     }
-  }, [designModal, addDesign, updateDesign, setFloorMap])
+  }, [designModal, addDesign, updateDesign, setFloorMap, t])
 
   const handleDesignDelete = useCallback(async (d: Design) => {
-    if (designs.length <= 1) { toast.error('Cannot delete the only canvas'); return }
-    if (!window.confirm(`Delete canvas "${d.name}"? Its nodes and links will be removed.`)) return
+    if (designs.length <= 1) { toast.error(t.deleteOnlyCanvas); return }
+    if (!window.confirm(t.confirmDeleteCanvas(d.name))) return
     try {
       if (STANDALONE) {
         standaloneStorage.deleteDesign(d.id)
@@ -114,11 +118,11 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
         await designsApi.delete(d.id)
       }
       removeDesign(d.id)
-      toast.success('Canvas deleted')
+      toast.success(t.canvasDeleted)
     } catch {
-      toast.error('Failed to delete canvas')
+      toast.error(t.deleteCanvasFailed)
     }
-  }, [designs.length, removeDesign])
+  }, [designs.length, removeDesign, t])
 
   // Swap a canvas with its neighbour. Applied at once, rolled back if the save fails.
   const handleDesignMove = useCallback(async (index: number, offset: -1 | 1) => {
@@ -136,19 +140,19 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       }
     } catch {
       reorderDesigns(previous)
-      toast.error('Failed to reorder canvases')
+      toast.error(t.reorderCanvasesFailed)
     }
-  }, [designs, reorderDesigns])
+  }, [designs, reorderDesigns, t])
 
   const handleUploadImage = useCallback(async (file: File): Promise<string> => {
     try {
       const { url } = await mediaApi.upload(file)
       return url
     } catch {
-      toast.error('Image upload failed')
+      toast.error(t.imageUploadFailed)
       throw new Error('upload failed')
     }
-  }, [])
+  }, [t])
 
   const isActiveEdit = designModal?.mode === 'edit' && designModal.design?.id === activeDesignId
 
@@ -177,6 +181,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       {/* Toggle */}
       <button
         onClick={() => setCollapsed((c) => !c)}
+        aria-label={collapsed ? t.expandSidebar : t.collapseSidebar}
+        title={collapsed ? t.expandSidebar : t.collapseSidebar}
         className="absolute -right-3 top-6 z-10 flex items-center justify-center w-6 h-6 rounded-full border border-border bg-secondary text-muted-foreground hover:text-foreground transition-colors"
       >
         {collapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
@@ -198,8 +204,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
             {activeDesignId ? (() => {
               const active = designs.find((d) => d.id === activeDesignId)
               const Icon = resolveDesignIcon(active?.icon)
-              return <><Icon size={14} className="shrink-0 text-primary" /><span className="truncate text-foreground">{active?.name ?? 'Select Canvas'}</span></>
-            })() : <span className="text-muted-foreground">Select Canvas</span>}
+              return <><Icon size={14} className="shrink-0 text-primary" /><span className="truncate text-foreground">{active?.name ?? t.selectCanvas}</span></>
+            })() : <span className="text-muted-foreground">{t.selectCanvas}</span>}
           </button>
           {designSwitcherOpen && (
             <>
@@ -229,8 +235,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
                         className="absolute inset-y-0 right-0 flex items-center bg-border pl-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity"
                       >
                         <button
-                          aria-label={`Move ${d.name} up`}
-                          title="Move up"
+                          aria-label={t.moveCanvasUp(d.name)}
+                          title={t.moveUp}
                           disabled={index === 0}
                           onClick={() => handleDesignMove(index, -1)}
                           className="shrink-0 p-1 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-0 disabled:cursor-default"
@@ -238,8 +244,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
                           <ChevronUp size={12} />
                         </button>
                         <button
-                          aria-label={`Move ${d.name} down`}
-                          title="Move down"
+                          aria-label={t.moveCanvasDown(d.name)}
+                          title={t.moveDown}
                           disabled={index === designs.length - 1}
                           onClick={() => handleDesignMove(index, 1)}
                           className="shrink-0 p-1 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-0 disabled:cursor-default"
@@ -247,16 +253,16 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
                           <ChevronDown size={12} />
                         </button>
                         <button
-                          aria-label={`Edit ${d.name}`}
-                          title="Edit canvas"
+                          aria-label={t.editCanvasNamed(d.name)}
+                          title={t.editCanvasAction}
                           onClick={() => { openDesignModal({ mode: 'edit', design: d }); setDesignSwitcherOpen(false) }}
                           className="shrink-0 p-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           <Pencil size={12} />
                         </button>
                         <button
-                          aria-label={`Delete ${d.name}`}
-                          title="Delete canvas"
+                          aria-label={t.deleteCanvasNamed(d.name)}
+                          title={t.deleteCanvasAction}
                           disabled={designs.length <= 1}
                           onClick={() => handleDesignDelete(d)}
                           className="shrink-0 p-1.5 pr-2 text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-0"
@@ -273,7 +279,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
                   className="flex items-center gap-2 w-full px-3 py-2 text-xs text-primary hover:bg-primary/10 transition-colors cursor-pointer"
                 >
                   <PlusCircle size={14} />
-                  <span>New Canvas</span>
+                  <span>{t.newCanvas}</span>
                 </button>
               </div>
             </>
@@ -285,7 +291,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       <nav className="flex flex-col gap-0.5 p-2">
         <SidebarItem
           icon={isRack ? Rows3 : LayoutDashboard}
-          label={isRack ? 'Rack view' : 'Canvas'}
+          label={isRack ? t.rackView : t.canvas}
           collapsed={collapsed}
           active={view === 'canvas'}
           onClick={() => setView('canvas')}
@@ -293,7 +299,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
         {!STANDALONE && (
           <SidebarItem
             icon={BookOpen}
-            label="Documentation"
+            label={t.documentation}
             collapsed={collapsed}
             active={view === 'documentation'}
             onClick={() => {
@@ -309,7 +315,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
         {!STANDALONE && (
           <SidebarItem
             icon={ScanLine}
-            label="Device Inventory"
+            label={t.deviceInventory}
             collapsed={collapsed}
             onClick={() => onOpenInventory(undefined, 'pending')}
           />
@@ -318,7 +324,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
           <SidebarItem
             icon={scanRunning ? Loader2 : Clock}
             iconClassName={scanRunning ? 'animate-spin text-warning' : undefined}
-            label="Scan History"
+            label={t.scanHistory}
             collapsed={collapsed}
             onClick={onOpenHistory}
           />
@@ -334,15 +340,15 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       {!collapsed && !isRack && !STANDALONE && (
         <div className="px-3 py-2 border-t border-border text-xs text-muted-foreground space-y-0.5">
           <div className="flex justify-between">
-            <span>Total</span>
+            <span>{t.total}</span>
             <span className="text-foreground font-mono">{networkNodes.length}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-success">Online</span>
+            <span className="text-success">{t.online}</span>
             <span className="font-mono text-success">{onlineCount}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-destructive">Offline</span>
+            <span className="text-destructive">{t.offline}</span>
             <span className="font-mono text-destructive">{offlineCount}</span>
           </div>
         </div>
@@ -351,21 +357,21 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
       {/* Actions */}
       <div className="flex flex-col gap-0.5 p-2 border-t border-border">
         {isRack ? (
-          <SidebarItem icon={Plus} label="Add Device" collapsed={collapsed} onClick={() => openDeviceEditor()} />
+          <SidebarItem icon={Plus} label={t.addDevice} collapsed={collapsed} onClick={() => openDeviceEditor()} />
         ) : (
           <>
-            <SidebarItem icon={Plus} label="Add Node" collapsed={collapsed} onClick={onAddNode} dataTour="add-node" />
-            <SidebarItem icon={Square} label="Add Zone" collapsed={collapsed} onClick={onAddGroupRect} dataTour="add-zone" />
-            <SidebarItem icon={Type} label="Add Text" collapsed={collapsed} onClick={onAddText} dataTour="add-text" />
+            <SidebarItem icon={Plus} label={t.addNode} collapsed={collapsed} onClick={onAddNode} dataTour="add-node" />
+            <SidebarItem icon={Square} label={t.addZone} collapsed={collapsed} onClick={onAddGroupRect} dataTour="add-zone" />
+            <SidebarItem icon={Type} label={t.addText} collapsed={collapsed} onClick={onAddText} dataTour="add-text" />
           </>
         )}
-        {!STANDALONE && !isRack && <SidebarItem icon={ScanLine} label="Scan Network" collapsed={collapsed} onClick={handleScan} dataTour="scan-network" />}
+        {!STANDALONE && !isRack && <SidebarItem icon={ScanLine} label={t.scanNetwork} collapsed={collapsed} onClick={handleScan} dataTour="scan-network" />}
         {/* One entry for every import source — the list grows with each new
             integration and four near-identical links crowded the rail. */}
-        {!STANDALONE && !isRack && <SidebarItem icon={Download} label="Import from…" collapsed={collapsed} onClick={onOpenImports} dataTour="imports" />}
+        {!STANDALONE && !isRack && <SidebarItem icon={Download} label={t.importFrom} collapsed={collapsed} onClick={onOpenImports} dataTour="imports" />}
         <SidebarItem
           icon={Save}
-          label={isRack ? 'Save Rack' : 'Save Canvas'}
+          label={isRack ? t.saveRack : t.saveCanvas}
           collapsed={collapsed}
           onClick={() => onSave()}
           badge={hasUnsavedChanges}
@@ -373,14 +379,20 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
         />
         <SidebarItem
           icon={Settings}
-          label="Settings"
+          label={t.settings}
           collapsed={collapsed}
           onClick={onOpenSettings}
+        />
+        <SidebarItem
+          icon={Languages}
+          label={t.switchLanguage}
+          collapsed={collapsed}
+          onClick={() => useLocaleStore.getState().setLocale(locale === 'en' ? 'zh-CN' : 'en')}
         />
         {!STANDALONE && (
           <SidebarItem
             icon={LogOut}
-            label="Logout"
+            label={t.logout}
             collapsed={collapsed}
             onClick={() => void handleLogout()}
           />
@@ -397,8 +409,8 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
         initial={designModal?.mode === 'edit' && designModal.design
           ? { name: designModal.design.name, icon: designModal.design.icon ?? DEFAULT_DESIGN_ICON }
           : undefined}
-        title={designModal?.mode === 'edit' ? 'Edit Canvas' : 'New Canvas'}
-        submitLabel={designModal?.mode === 'edit' ? 'Save' : 'Create'}
+        title={designModal?.mode === 'edit' ? t.editCanvasTitle : t.newCanvas}
+        submitLabel={designModal?.mode === 'edit' ? t.save : t.create}
         showFloorMap={!STANDALONE && isActiveEdit}
         initialFloorMap={!STANDALONE && isActiveEdit ? floorMap : null}
         onUploadImage={handleUploadImage}
@@ -414,6 +426,7 @@ export function Sidebar({ onAddNode, onAddGroupRect, onAddText, onScan, onOpenIm
 
 /** Rack equivalent of the node stats footer: capacity rather than reachability. */
 function RackStats() {
+  const t = sidebarMessages[useLocale()]
   const racks = useRackStore((s) => s.racks)
   const devices = useRackStore((s) => s.devices)
   const cables = useRackStore((s) => s.cables)
@@ -424,19 +437,19 @@ function RackStats() {
   return (
     <div className="px-3 py-2 border-t border-border text-xs text-muted-foreground space-y-0.5">
       <div className="flex justify-between">
-        <span>Racks</span>
+        <span>{t.racks}</span>
         <span className="text-foreground font-mono">{racks.length}</span>
       </div>
       <div className="flex justify-between">
-        <span>Mounted</span>
+        <span>{t.mounted}</span>
         <span className="text-foreground font-mono">{devices.length}</span>
       </div>
       <div className="flex justify-between">
-        <span>Cables</span>
+        <span>{t.cables}</span>
         <span className="text-foreground font-mono">{cables.length}</span>
       </div>
       <div className="flex justify-between">
-        <span className="text-success">Free</span>
+        <span className="text-success">{t.free}</span>
         <span className="font-mono text-success">{free}U / {total}U</span>
       </div>
     </div>
@@ -444,6 +457,7 @@ function RackStats() {
 }
 
 function VersionBadge() {
+  const t = sidebarMessages[useLocale()]
   const current = __APP_VERSION__
   const { latest, hasUpdate } = useLatestRelease(current)
 
@@ -465,7 +479,7 @@ function VersionBadge() {
           rel="noopener noreferrer"
           className="text-[11px] text-primary hover:text-primary/80 transition-colors"
         >
-          Changelog
+          {t.changelog}
         </a>
       </div>
       {hasUpdate && latest && (
@@ -475,7 +489,7 @@ function VersionBadge() {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-warning/15 text-warning border border-warning/30 hover:bg-warning/25 transition-colors self-start"
         >
-          ↑ v{latest.version} available
+          {t.updateAvailable(latest.version)}
         </a>
       )}
     </div>
@@ -501,6 +515,7 @@ function SidebarItem({ icon: Icon, iconClassName, label, collapsed, active, badg
     <button
       onClick={onClick}
       data-tour={dataTour}
+      aria-label={label}
       className={`relative flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors cursor-pointer ${
         active
           ? 'bg-primary/10 text-primary'
@@ -520,7 +535,7 @@ function SidebarItem({ icon: Icon, iconClassName, label, collapsed, active, badg
   if (collapsed) {
     return (
       <Tooltip>
-        <TooltipTrigger>{btn}</TooltipTrigger>
+        <TooltipTrigger asChild>{btn}</TooltipTrigger>
         <TooltipContent side="right">{label}</TooltipContent>
       </Tooltip>
     )

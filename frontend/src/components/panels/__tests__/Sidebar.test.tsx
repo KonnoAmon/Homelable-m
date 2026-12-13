@@ -105,6 +105,21 @@ describe('Sidebar', () => {
     expect(screen.getByText('Scan Network')).toBeInTheDocument()
   })
 
+  it('switches language without saving the canvas and remembers the choice', () => {
+    render(<Sidebar {...defaultProps} />)
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }))
+    expect(screen.getByText('添加节点')).toBeInTheDocument()
+    expect(screen.getByText('保存画布')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(localStorage.getItem('homelable-m.locale')).toBe('zh-CN')
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+    expect(screen.getByText('Add Node')).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('en')
+    expect(defaultProps.onSave).not.toHaveBeenCalled()
+    localStorage.removeItem('homelable-m.locale')
+  })
+
   it('shows all view nav items', () => {
     render(<Sidebar {...defaultProps} />)
     expect(screen.getByText('Canvas')).toBeInTheDocument()

@@ -16,6 +16,8 @@ import {
 import { MousePointer2, Hand } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useLocale } from '@/lib/locale'
+import { controlsMessages } from '@/i18n/controls'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { computeCollapseInfo, rewireEdgesForCollapse } from '@/utils/collapseFilter'
@@ -42,6 +44,7 @@ interface CanvasContainerProps {
 }
 
 export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, onNodeDoubleClick, onNodeDragStart, onRequestAddToGroup, onRequestAddToContainer, onRequestAddToZone, onOpenInventory }: CanvasContainerProps) {
+  const t = controlsMessages[useLocale()]
   const [lassoMode, setLassoMode] = useState(true)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [hoverHighlight, setHoverHighlight] = useState(readHoverHighlightSettings)
@@ -321,6 +324,7 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
         connectionMode={ConnectionMode.Loose}
         connectionRadius={30}
         isValidConnection={isValidConnection}
+        ariaLabelConfig={t.ariaLabelConfig}
       >
         <Background
           variant={BackgroundVariant.Dots}
@@ -334,7 +338,8 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
         <Controls>
           <ControlButton
             onClick={() => setLassoMode((m) => !m)}
-            title={lassoMode ? 'Switch to pan mode (Space to pan)' : 'Switch to lasso mode'}
+            title={lassoMode ? t.switchToPanMode : t.switchToLassoMode}
+            aria-label={lassoMode ? t.switchToPanMode : t.switchToLassoMode}
           >
             {lassoMode ? <MousePointer2 size={12} /> : <Hand size={12} />}
           </ControlButton>

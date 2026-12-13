@@ -7,6 +7,8 @@ import { useDesignStore } from '@/stores/designStore'
 import { useRackStore } from '@/rack/store'
 import { GitSyncButton } from '@/components/common/GitSyncButton'
 import { RackToolbarActions } from './RackToolbarActions'
+import { useLocale } from '@/lib/locale'
+import { toolbarMessages } from '@/i18n/toolbar'
 import type { AutoLayoutMode } from '@/utils/zoneGrouping'
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === 'true'
@@ -25,6 +27,7 @@ interface ToolbarProps {
 }
 
 export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo, onRedo, onShortcuts, onExportYaml, onImportYaml, onViewOnly }: ToolbarProps) {
+  const t = toolbarMessages[useLocale()]
   const { hasUnsavedChanges: canvasDirty, past, future } = useCanvasStore()
   const isRack = useDesignStore((s) => s.activeDesignType) === 'rack'
   const rackDirty = useRackStore((s) => s.hasUnsavedChanges)
@@ -55,7 +58,7 @@ export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo,
             className="gap-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer hover:bg-secondary"
             onClick={onUndo}
             disabled={past.length === 0}
-            title="Undo (Ctrl+Z)"
+            title={t.undo}
           >
             <Undo2 size={14} />
           </Button>
@@ -64,7 +67,7 @@ export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo,
             className="gap-1.5 text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer hover:bg-secondary"
             onClick={onRedo}
             disabled={future.length === 0}
-            title="Redo (Ctrl+Y)"
+            title={t.redo}
           >
             <Redo2 size={14} />
           </Button>
@@ -76,10 +79,10 @@ export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo,
       <>
       <AutoLayoutButton onAutoLayout={onAutoLayout} />
       <Button data-tour="style" size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onChangeStyle}>
-        <Palette size={14} /> Style
+        <Palette size={14} /> {t.style}
       </Button>
-      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={() => fileInputRef.current?.click()} title="Import from YAML">
-        <Upload size={14} /> Import
+      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={() => fileInputRef.current?.click()} title={t.importTitle}>
+        <Upload size={14} /> {t.import}
       </Button>
       <input
         ref={fileInputRef}
@@ -88,28 +91,28 @@ export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo,
         className="hidden"
         onChange={handleFileChange}
       />
-      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onExportYaml} title="Export canvas as YAML">
-        <Download size={14} /> Export
+      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onExportYaml} title={t.exportTitle}>
+        <Download size={14} /> {t.export}
       </Button>
       </>
       )}
       {/* PNG capture is DOM-based, so it works for both canvas kinds. */}
-      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onExport} title="Download canvas as PNG">
-        <FileDown size={14} /> PNG
+      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onExport} title={t.pngTitle}>
+        <FileDown size={14} /> {t.png}
       </Button>
       {/* Live view reads backend/localStorage canvas; pointless in standalone
           where the editor already shows the only (localStorage) copy. Rack
           canvases have no live view yet. */}
       {!STANDALONE && !isRack && (
-        <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onViewOnly} title="Open read-only live view of this canvas">
-          <Eye size={14} /> View
+        <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onViewOnly} title={t.viewTitle}>
+          <Eye size={14} /> {t.view}
         </Button>
       )}
       <GitSyncButton
         unsaved={hasUnsavedChanges}
         className="text-muted-foreground hover:text-foreground hover:bg-secondary"
       />
-      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onShortcuts} title="Keyboard shortcuts (?)">
+      <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={onShortcuts} title={t.shortcuts}>
         <HelpCircle size={14} />
       </Button>
       <Button
@@ -124,15 +127,15 @@ export function Toolbar({ onSave, onAutoLayout, onExport, onChangeStyle, onUndo,
         {hasUnsavedChanges && (
           <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-warning border border-popover" />
         )}
-        <Save size={14} /> Save
+        <Save size={14} /> {t.save}
       </Button>
     </header>
   )
 }
 
-const LAYOUT_MODES: { mode: Exclude<AutoLayoutMode, 'hierarchy'>; label: string; hint: string }[] = [
-  { mode: 'type', label: 'Group by device type', hint: 'One zone per family: hardware, virtualization, IoT…' },
-  { mode: 'subnet', label: 'Group by subnet', hint: 'One zone per scan range (else per /24); devices without an IP stay loose' },
+const LAYOUT_MODES: { mode: Exclude<AutoLayoutMode, 'hierarchy'>; labelKey: 'groupByDeviceType' | 'groupBySubnet'; hintKey: 'groupByDeviceTypeHint' | 'groupBySubnetHint' }[] = [
+  { mode: 'type', labelKey: 'groupByDeviceType', hintKey: 'groupByDeviceTypeHint' },
+  { mode: 'subnet', labelKey: 'groupBySubnet', hintKey: 'groupBySubnetHint' },
 ]
 
 /**
@@ -140,6 +143,7 @@ const LAYOUT_MODES: { mode: Exclude<AutoLayoutMode, 'hierarchy'>; label: string;
  * chevron offers the zone-grouping modes (#326).
  */
 function AutoLayoutButton({ onAutoLayout }: { onAutoLayout: (mode: AutoLayoutMode) => void }) {
+  const t = toolbarMessages[useLocale()]
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
 
@@ -165,7 +169,7 @@ function AutoLayoutButton({ onAutoLayout }: { onAutoLayout: (mode: AutoLayoutMod
   return (
     <div ref={rootRef} className="relative flex items-center">
       <Button size="sm" variant="ghost" className="gap-1.5 pr-1.5 text-muted-foreground hover:text-foreground cursor-pointer hover:bg-secondary" onClick={() => pick('hierarchy')}>
-        <LayoutDashboard size={14} /> Auto Layout
+        <LayoutDashboard size={14} /> {t.autoLayout}
       </Button>
       <Button
         size="sm" variant="ghost"
@@ -173,14 +177,14 @@ function AutoLayoutButton({ onAutoLayout }: { onAutoLayout: (mode: AutoLayoutMod
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="More layout options"
-        title="More layout options"
+        aria-label={t.moreLayoutOptions}
+        title={t.moreLayoutOptions}
       >
         <ChevronDown size={12} />
       </Button>
       {open && (
         <div role="menu" className="absolute left-0 top-full mt-1 z-50 w-64 rounded-md border border-border bg-card p-1 shadow-lg">
-          {LAYOUT_MODES.map(({ mode, label, hint }) => (
+          {LAYOUT_MODES.map(({ mode, labelKey, hintKey }) => (
             <button
               key={mode}
               type="button"
@@ -188,8 +192,8 @@ function AutoLayoutButton({ onAutoLayout }: { onAutoLayout: (mode: AutoLayoutMod
               className="w-full rounded px-2 py-1.5 text-left cursor-pointer hover:bg-secondary"
               onClick={() => pick(mode)}
             >
-              <div className="text-xs text-foreground">{label}</div>
-              <div className="text-[11px] text-muted-foreground">{hint}</div>
+              <div className="text-xs text-foreground">{t[labelKey]}</div>
+              <div className="text-[11px] text-muted-foreground">{t[hintKey]}</div>
             </button>
           ))}
         </div>

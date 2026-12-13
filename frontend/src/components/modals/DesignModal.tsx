@@ -6,12 +6,11 @@ import { Input } from '@/components/ui/input'
 import { DESIGN_ICONS, DEFAULT_DESIGN_ICON, resolveDesignIcon } from '@/utils/designIcons'
 import type { Design, DesignType, FloorMapConfig } from '@/types'
 import { resolveServerPath } from '@/utils/basePath'
+import { useLocale } from '@/lib/locale'
+import { designMessages } from '@/i18n/design'
 
 /** Canvas kinds offered on create. `electrical` shares the network renderer. */
-const CANVAS_KINDS: { value: DesignType; label: string; hint: string }[] = [
-  { value: 'network', label: 'Diagram', hint: 'Nodes and links on a free canvas' },
-  { value: 'rack', label: 'Rack', hint: 'Racks, mounted gear and patching' },
-]
+const CANVAS_KINDS: DesignType[] = ['network', 'rack']
 
 export interface DesignFormData {
   name: string
@@ -63,13 +62,16 @@ export function DesignModal({
   onClose,
   onSubmit,
   initial,
-  title = 'New Canvas',
-  submitLabel = 'Create',
+  title,
+  submitLabel,
   showFloorMap = false,
   initialFloorMap = null,
   onUploadImage,
   sourceDesigns = [],
 }: DesignModalProps) {
+  const t = designMessages[useLocale()]
+  const dialogTitle = title ?? t.title
+  const submitText = submitLabel ?? t.submit
   const [name, setName] = useState(initial?.name ?? '')
   const [icon, setIcon] = useState(initial?.icon ?? DEFAULT_DESIGN_ICON)
   const [designType, setDesignType] = useState<DesignType>(initial?.designType ?? 'network')
@@ -146,18 +148,18 @@ export function DesignModal({
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label htmlFor="design-name">Name</Label>
+            <Label htmlFor="design-name">{t.name}</Label>
             <Input
               id="design-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit() }}
-              placeholder="e.g. Home Network, Rack Power"
+              placeholder={t.namePlaceholder}
               autoFocus
             />
           </div>
@@ -165,17 +167,18 @@ export function DesignModal({
           {/* A copy inherits the source's kind, so the picker would be a lie. */}
           {canPickKind && !fromExisting && (
             <div className="space-y-1.5">
-              <Label>Kind</Label>
+              <Label>{t.kind}</Label>
               <div className="grid grid-cols-2 gap-1.5">
-                {CANVAS_KINDS.map((kind) => {
-                  const selected = kind.value === designType
+                {CANVAS_KINDS.map((value) => {
+                  const kind = t.kinds[value]
+                  const selected = value === designType
                   return (
                     <button
-                      key={kind.value}
+                      key={value}
                       type="button"
                       aria-pressed={selected}
                       title={kind.hint}
-                      onClick={() => setDesignType(kind.value)}
+                      onClick={() => setDesignType(value)}
                       className={`rounded-md border px-2 py-2 text-left transition-colors cursor-pointer ${
                         selected
                           ? 'border-primary bg-primary/10 text-primary'
@@ -192,18 +195,19 @@ export function DesignModal({
           )}
 
           <div className="space-y-1.5">
-            <Label>Icon</Label>
+            <Label>{t.icon}</Label>
             <div className="grid grid-cols-8 gap-1.5">
               {DESIGN_ICONS.map((entry) => {
                 const Icon = entry.icon
                 const selected = entry.key === icon
+                const label = t.icons[entry.key as keyof typeof t.icons] ?? entry.label
                 return (
                   <button
                     key={entry.key}
                     type="button"
-                    aria-label={entry.label}
+                    aria-label={label}
                     aria-pressed={selected}
-                    title={entry.label}
+                    title={label}
                     onClick={() => setIcon(entry.key)}
                     className={`flex items-center justify-center aspect-square rounded-md border transition-colors cursor-pointer ${
                       selected
@@ -231,7 +235,7 @@ export function DesignModal({
                       : 'border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  Blank canvas
+                  {t.blankCanvas}
                 </button>
                 <button
                   type="button"
@@ -243,12 +247,12 @@ export function DesignModal({
                       : 'border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  Copy from existing
+                  {t.copyFromExisting}
                 </button>
               </div>
 
               {fromExisting && (
-                <div className="space-y-1 max-h-48 overflow-y-auto pr-1" role="radiogroup" aria-label="Source canvas">
+                <div className="space-y-1 max-h-48 overflow-y-auto pr-1" role="radiogroup" aria-label={t.sourceCanvas}>
                   {sourceDesigns.map((d) => {
                     const Icon = resolveDesignIcon(d.icon)
                     const selected = d.id === sourceId
@@ -269,7 +273,7 @@ export function DesignModal({
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm">{d.name}</div>
                           <div className="text-xs text-muted-foreground">
-                            {d.node_count ?? 0} nodes · {d.group_count ?? 0} groups · {d.text_count ?? 0} text
+                            {t.sourceCounts(d.node_count ?? 0, d.group_count ?? 0, d.text_count ?? 0)}
                           </div>
                         </div>
                       </button>
@@ -282,45 +286,45 @@ export function DesignModal({
 
           {showFloorMap && (
             <div className="space-y-2 pt-2 border-t border-border">
-              <Label>Floor Plan</Label>
+              <Label>{t.floorPlan}</Label>
               {!hasImage ? (
                 <div
                   className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-border rounded-lg p-6 cursor-pointer hover:border-primary/50 transition-colors"
                   onClick={() => fileRef.current?.click()}
                 >
                   <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleFile} />
-                  <span className="text-muted-foreground text-sm">{uploading ? 'Uploading…' : 'Click to select a floor plan image'}</span>
-                  <span className="text-muted-foreground/50 text-xs">PNG, JPEG or WebP · max 10 MB</span>
+                  <span className="text-muted-foreground text-sm">{uploading ? t.uploading : t.selectFloorPlanImage}</span>
+                  <span className="text-muted-foreground/50 text-xs">{t.floorPlanFormats}</span>
                 </div>
               ) : (
                 <>
                   <div className="relative rounded-lg overflow-hidden border border-border" style={{ maxHeight: 160 }}>
-                    <img src={resolveServerPath(imageData)} alt="Floor plan preview" className="w-full h-full object-contain" style={{ opacity }} />
+                    <img src={resolveServerPath(imageData)} alt={t.floorPlanPreview} className="w-full h-full object-contain" style={{ opacity }} />
                   </div>
 
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="secondary" className="cursor-pointer" disabled={uploading} onClick={() => fileRef.current?.click()}>
-                      {uploading ? 'Uploading…' : 'Replace Image'}
+                      {uploading ? t.uploading : t.replaceImage}
                     </Button>
                     <Button size="sm" variant="destructive" className="cursor-pointer" onClick={() => setImageData('')}>
-                      Remove
+                      {t.remove}
                     </Button>
                     <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleFile} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs text-muted-foreground">Width (px)</Label>
+                      <Label className="text-xs text-muted-foreground">{t.widthPx}</Label>
                       <Input type="number" value={width} onChange={(e) => setWidth(Math.max(80, Number(e.target.value)))} className="bg-secondary border-border text-xs h-8" />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs text-muted-foreground">Height (px)</Label>
+                      <Label className="text-xs text-muted-foreground">{t.heightPx}</Label>
                       <Input type="number" value={height} onChange={(e) => setHeight(Math.max(80, Number(e.target.value)))} className="bg-secondary border-border text-xs h-8" />
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <Label className="text-xs text-muted-foreground">Opacity: {Math.round(opacity * 100)}%</Label>
+                    <Label className="text-xs text-muted-foreground">{t.opacity(Math.round(opacity * 100))}</Label>
                     <input
                       type="range" min="0.05" max="1" step="0.05" value={opacity}
                       onChange={(e) => setOpacity(Number(e.target.value))}
@@ -331,11 +335,11 @@ export function DesignModal({
                   <div className="flex items-center gap-6">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input type="checkbox" checked={locked} onChange={(e) => setLocked(e.target.checked)} className="accent-primary w-3.5 h-3.5" />
-                      <span className="text-xs text-muted-foreground">Lock position & size</span>
+                      <span className="text-xs text-muted-foreground">{t.lockPosition}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="accent-primary w-3.5 h-3.5" />
-                      <span className="text-xs text-muted-foreground">Show on canvas</span>
+                      <span className="text-xs text-muted-foreground">{t.showOnCanvas}</span>
                     </label>
                   </div>
                 </>
@@ -345,8 +349,8 @@ export function DesignModal({
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={!name.trim()}>{submitLabel}</Button>
+          <Button variant="ghost" onClick={onClose}>{t.cancel}</Button>
+          <Button onClick={handleSubmit} disabled={!name.trim()}>{submitText}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
