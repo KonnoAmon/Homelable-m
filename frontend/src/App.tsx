@@ -12,7 +12,9 @@ import { isTypingTarget } from '@/utils/keyboard'
 import { resolveVirtualEdgeParent } from '@/utils/virtualEdgeParent'
 import { getDesignIdFromUrl, setDesignIdInUrl } from '@/utils/designUrl'
 import { useDocsUrlSync } from '@/hooks/useDocsUrlSync'
+import { useDockerSync } from '@/hooks/useDockerSync'
 import { withBase } from '@/utils/basePath'
+import { dockerSourcesAvailable } from '@/api/dockerSources'
 import { ExportModal } from '@/components/modals/ExportModal'
 import { exportCanvasToYaml, downloadYaml } from '@/utils/exportYaml'
 import { parseYamlToCanvas } from '@/utils/importYaml'
@@ -35,6 +37,7 @@ import { ProxmoxImportModal } from '@/components/proxmox/ProxmoxImportModal'
 import { UnraidImportModal } from '@/components/unraid/UnraidImportModal'
 import { UnifiImportModal } from '@/components/unifi/UnifiImportModal'
 import { ContainerImportModal } from '@/components/modals/ContainerImportModal'
+import { DockerSyncIndicator } from '@/components/panels/DockerSyncIndicator'
 import { ImportSourceModal, type ImportSourceKey } from '@/components/modals/ImportSourceModal'
 import { GroupRectModal, type GroupRectFormData } from '@/components/modals/GroupRectModal'
 import { TextModal, type TextFormData } from '@/components/modals/TextModal'
@@ -188,6 +191,23 @@ export default function App() {
   ) {
     setContainerImportDesignId(null)
   }
+
+  // Read-only Docker sync is opt-in for the current canvas session. It only runs
+  // on a network canvas while signed in to a self-hosted instance (or in the
+  // local homelable-m demo). Opening the container preview pauses the timer;
+  // leaving the canvas, switching designs, signing out or removing the host
+  // stops it inside the hook.
+  const dockerSyncEnabled =
+    dockerSourcesAvailable &&
+    (LOCAL_DEMO || (!STANDALONE && isAuthenticated)) &&
+    activeDesignId !== null &&
+    appView === 'canvas' &&
+    !isRackDesign
+  const dockerSync = useDockerSync(
+    activeDesignId,
+    dockerSyncEnabled,
+    containerImportDesignId !== null,
+  )
 
   // Declare handleSave before the Ctrl+S effect so it is in scope.
   // Returns true on success, false on failure — the design-switch effect relies
@@ -1320,20 +1340,23 @@ export default function App() {
               onViewOnly={handleViewOnly}
             />
             <div className="flex flex-1 min-h-0">
-              <div ref={canvasRef} className="flex-1 min-w-0 h-full">
+              <div ref={canvasRef} className="relative flex-1 min-w-0 h-full">
                 {isRackDesign ? (
                   <RackCanvas />
                 ) : (
-                  <CanvasContainer
-                    onConnect={handleEdgeConnect}
-                    onEdgeDoubleClick={handleEdgeDoubleClick}
-                    onNodeDoubleClick={handleNodeDoubleClick}
-                    onNodeDragStart={snapshotHistory}
-                    onRequestAddToGroup={setPendingGroupAdd}
-                    onRequestAddToContainer={setPendingContainerAdd}
-                    onRequestAddToZone={setPendingZoneAdd}
-                    onOpenInventory={(deviceId) => openInventoryModal(deviceId)}
-                  />
+                  <>
+                    <CanvasContainer
+                      onConnect={handleEdgeConnect}
+                      onEdgeDoubleClick={handleEdgeDoubleClick}
+                      onNodeDoubleClick={handleNodeDoubleClick}
+                      onNodeDragStart={snapshotHistory}
+                      onRequestAddToGroup={setPendingGroupAdd}
+                      onRequestAddToContainer={setPendingContainerAdd}
+                      onRequestAddToZone={setPendingZoneAdd}
+                      onOpenInventory={(deviceId) => openInventoryModal(deviceId)}
+                    />
+                    <DockerSyncIndicator sync={dockerSync} />
+                  </>
                 )}
               </div>
               {/* Rack designs keep the full width for mounted gear — a mount is
@@ -1497,6 +1520,7 @@ export default function App() {
             <ContainerImportModal
               open={true}
               onClose={() => setContainerImportDesignId(null)}
+              sync={dockerSync}
             />
           )}
 

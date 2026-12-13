@@ -16,14 +16,24 @@ import {
 import { MousePointer2, Hand } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import { useCanvasStore } from '@/stores/canvasStore'
+import { useDesignStore } from '@/stores/designStore'
 import { useLocale } from '@/lib/locale'
 import { controlsMessages } from '@/i18n/controls'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { computeCollapseInfo, rewireEdgesForCollapse } from '@/utils/collapseFilter'
+import {
+  buildPurposeOptions,
+  computePurposeFilter,
+  isPurposeEdgeRelevant,
+  PURPOSE_CONTEXT_OPACITY,
+  PURPOSE_DIMMED_EDGE_OPACITY,
+  PURPOSE_DIMMED_NODE_OPACITY,
+} from '@/utils/purposeFilter'
 import { nodeTypes } from './nodes/nodeTypes'
 import { edgeTypes } from './edges/edgeTypes'
 import { SearchBar } from './SearchBar'
+import { PurposeFilter } from './PurposeFilter'
 import { AlignmentGuides } from './AlignmentGuides'
 import { FloorMapLayer } from './FloorMapLayer'
 import { useAlignmentGuides } from '@/hooks/useAlignmentGuides'
@@ -45,6 +55,11 @@ interface CanvasContainerProps {
 
 export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, onNodeDoubleClick, onNodeDragStart, onRequestAddToGroup, onRequestAddToContainer, onRequestAddToZone, onOpenInventory }: CanvasContainerProps) {
   const t = controlsMessages[useLocale()]
+  const activeDesignId = useDesignStore((s) => s.activeDesignId)
+  // The selected purpose belongs to one canvas only: keep the design id next
+  // to it so switching canvases falls back to "all" even if the same purpose
+  // exists on the next canvas. Null means "all purposes".
+  const [purposeSelection, setPurposeSelection] = useState<{ designId: string | null; value: string } | null>(null)
   const [lassoMode, setLassoMode] = useState(true)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [hoverHighlight, setHoverHighlight] = useState(readHoverHighlightSettings)
@@ -59,6 +74,21 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
     removeNodesFromGroup,
   } = useCanvasStore()
   const { fitView, getViewport, screenToFlowPosition, getIntersectingNodes } = useReactFlow<Node<NodeData>>()
+
+  // Purpose focus is view-only: it never rewrites nodes, edges or history.
+  const purposeOptions = useMemo(() => buildPurposeOptions(nodes), [nodes])
+  // Switching canvas, or removing the last device with the selected purpose,
+  // restores "all purposes". Clear our own stale state during render so the
+  // selection cannot survive the condition that invalidated it.
+  const purposeSelectionStale = purposeSelection !== null &&
+    (purposeSelection.designId !== activeDesignId ||
+      !purposeOptions.some((option) => option.value === purposeSelection.value))
+  if (purposeSelectionStale) setPurposeSelection(null)
+  const activePurpose = purposeSelectionStale ? null : (purposeSelection?.value ?? null)
+  const purposeFilter = useMemo(
+    () => activePurpose !== null ? computePurposeFilter(nodes, activePurpose) : null,
+    [nodes, activePurpose],
+  )
 
   // React Flow reads defaultViewport once, on mount. Leaving the canvas
   // (Documentation) unmounts it, so hold the stored pan/zoom as it was at first
@@ -161,25 +191,50 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
     return { nodeIds, edgeIds }
   }, [hoverHighlight.enabled, hoveredNodeId, visibleEdges, visibleNodes])
 
-  const displayNodes = useMemo(
-    () => hoveredConnected
-      ? visibleNodes.map((n) => ({
-          ...n,
-          style: { ...n.style, opacity: hoveredConnected.nodeIds.has(n.id) ? 1 : 0.12 },
-        }))
-      : visibleNodes,
-    [visibleNodes, hoveredConnected],
-  )
+  const displayNodes = useMemo(() => {
+    if (!hoveredConnected && !purposeFilter) return visibleNodes
+    return visibleNodes.map((n) => {
+      let opacity = 1
+      if (purposeFilter) {
+        opacity = Math.min(
+          opacity,
+          purposeFilter.matching.has(n.id)
+            ? 1
+            : purposeFilter.retained.has(n.id)
+              ? PURPOSE_CONTEXT_OPACITY
+              : PURPOSE_DIMMED_NODE_OPACITY,
+        )
+      }
+      // Hover can only add emphasis, never remove the purpose filter: the
+      // minimum keeps a device faded by the filter faded while a neighbour is
+      // hovered.
+      if (hoveredConnected) {
+        opacity = Math.min(opacity, hoveredConnected.nodeIds.has(n.id) ? 1 : 0.12)
+      }
+      return { ...n, style: { ...n.style, opacity } }
+    })
+  }, [visibleNodes, hoveredConnected, purposeFilter])
 
-  const displayEdges = useMemo(
-    () => hoveredConnected
-      ? visibleEdges.map((e) => ({
-          ...e,
-          style: { ...e.style, opacity: hoveredConnected.edgeIds.has(e.id) ? 1 : 0.08 },
-        }))
-      : visibleEdges,
-    [visibleEdges, hoveredConnected],
-  )
+  const displayEdges = useMemo(() => {
+    if (!hoveredConnected && !purposeFilter) return visibleEdges
+    return visibleEdges.map((e) => {
+      let opacity = 1
+      if (purposeFilter) {
+        opacity = Math.min(
+          opacity,
+          isPurposeEdgeRelevant(e, purposeFilter) ? 1 : PURPOSE_DIMMED_EDGE_OPACITY,
+        )
+      }
+      if (hoveredConnected) {
+        opacity = Math.min(opacity, hoveredConnected.edgeIds.has(e.id) ? 1 : 0.08)
+      }
+      return { ...e, style: { ...e.style, opacity } }
+    })
+  }, [visibleEdges, hoveredConnected, purposeFilter])
+
+  const handlePurposeChange = useCallback((purpose: string | null) => {
+    setPurposeSelection(purpose === null ? null : { designId: activeDesignId, value: purpose })
+  }, [activeDesignId])
 
   const onNodeClick = useCallback((e: React.MouseEvent, node: Node<NodeData>) => {
     if (e.ctrlKey || e.metaKey) {
@@ -288,7 +343,7 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
   }, [onRequestAddToGroup, onRequestAddToContainer, onRequestAddToZone, removeNodesFromGroup, nodes, getIntersectingNodes, onNodeDragStop])
 
   return (
-    <div ref={wrapperRef} className="w-full h-full" style={{ background: theme.colors.canvasBackground }} onMouseMove={onMouseMove}>
+    <div ref={wrapperRef} className="relative w-full h-full" style={{ background: theme.colors.canvasBackground }} onMouseMove={onMouseMove}>
       <ReactFlow
         nodes={displayNodes}
         edges={displayEdges}
@@ -345,6 +400,7 @@ export function CanvasContainer({ onConnect: onConnectProp, onEdgeDoubleClick, o
           </ControlButton>
         </Controls>
       </ReactFlow>
+      <PurposeFilter options={purposeOptions} value={activePurpose} onChange={handlePurposeChange} />
     </div>
   )
 }

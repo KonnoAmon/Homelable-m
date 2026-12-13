@@ -23,8 +23,10 @@
   os: TrueNAS SCALE
   checkMethod: none
   properties:
-    - { key: 系统, value: TrueNAS SCALE }
     - { key: 容量, value: 16 TB }
+    - { key: hm.environment.purpose, value: 备份, visible: false }
+  nodeStyle:
+    environment_fields: [purpose]
 
 - nodeType: docker_host
   label: 应用服务器
@@ -36,8 +38,10 @@
   checkMethod: none
   notes: 虚构的演示主机。所有容器均为样例，不执行探测。
   properties:
-    - { key: 环境, value: '测试 · Ubuntu 24.04 LTS' }
-    - { key: 配置, value: '8 核 · 32 GB · Docker' }
+    - { key: hm.environment.purpose, value: 测试, visible: false }
+    - { key: hm.environment.runtime, value: Docker, visible: false }
+  nodeStyle:
+    environment_fields: [os, cpu, ram, runtime, purpose]
 
 - nodeType: docker_container
   label: Web 入口

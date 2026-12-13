@@ -2,6 +2,7 @@ import yaml from 'js-yaml'
 import type { Node, Edge } from '@xyflow/react'
 import type { NodeData, EdgeData, NodeProperty } from '@/types'
 import type { YamlNode, YamlNodeConnection } from '@/types/yaml'
+import { isEnvironmentField } from '@/utils/deviceEnvironment'
 import { generateUUID } from '@/utils/uuid'
 import { applyDagreLayout } from '@/utils/layout'
 import { placeDockerChildren } from '@/utils/importDockerHosts'
@@ -51,7 +52,10 @@ function yamlProperties(raw: unknown): NodeProperty[] | undefined {
 
 type NodeStyle = NonNullable<NodeData['custom_colors']>
 
-/** The type each `nodeStyle` key must have; anything else is dropped. */
+/**
+ * The type each scalar `nodeStyle` key must have; anything else is dropped.
+ * `environment_fields` is an ordered list of known field names, checked below.
+ */
 const STYLE_KEY_TYPES: Record<string, 'string' | 'number' | 'boolean'> = {
   border: 'string',
   background: 'string',
@@ -75,14 +79,23 @@ const STYLE_KEY_TYPES: Record<string, 'string' | 'number' | 'boolean'> = {
  */
 function yamlNodeStyle(raw: unknown): NodeStyle | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const style = Object.fromEntries(
-    Object.entries(raw).filter(([key, value]) => {
-      if (!Object.hasOwn(STYLE_KEY_TYPES, key)) return false
-      const expected = STYLE_KEY_TYPES[key]
-      return typeof value === expected
-        && (expected !== 'number' || Number.isFinite(value))
-    }),
-  )
+  const style: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'environment_fields') {
+      // Older files have no such key. A file that carries a malformed list
+      // keeps only the known names, in order, so bad values cannot leak into
+      // the node while valid selections still round-trip.
+      if (!Array.isArray(value)) continue
+      const fields = [...new Set(value.filter(isEnvironmentField))]
+      if (fields.length > 0) style[key] = fields
+      continue
+    }
+    if (!Object.hasOwn(STYLE_KEY_TYPES, key)) continue
+    const expected = STYLE_KEY_TYPES[key]
+    if (typeof value !== expected) continue
+    if (expected === 'number' && !Number.isFinite(value)) continue
+    style[key] = value
+  }
   return Object.keys(style).length > 0 ? (style as NodeStyle) : undefined
 }
 

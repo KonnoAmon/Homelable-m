@@ -1,14 +1,23 @@
 import type { Node } from '@xyflow/react'
 import type { NodeData } from '@/types'
+import { environmentValue, isEnvironmentProperty, selectedEnvironmentFields } from './deviceEnvironment'
 import { CONTAINER_LAYOUT as grid } from './proxmoxContainerLayout'
 
 type Device = Node<NodeData>
 
+/** Matches the fixed line height of EnvironmentSummary. */
+const ENVIRONMENT_ROW_HEIGHT = 18
+
+function hasEnvironmentRow(data: NodeData): boolean {
+  return selectedEnvironmentFields(data).some((field) => environmentValue(data, field).trim() !== '')
+}
+
 // YAML has no measurements. Budget for the label, the property divider and
 // each visible row in BaseNode before React Flow measures the cards.
 function cardHeight(node: Device): number {
-  const rows = node.data.properties?.filter((p) => p.visible).length ?? 0
-  return grid.childHeight + (rows ? 12 + rows * 20 : 0)
+  const rows = node.data.properties?.filter((p) => p.visible && !isEnvironmentProperty(p.key)).length ?? 0
+  return grid.childHeight + (rows ? 12 + rows * 20 : 0) +
+    (hasEnvironmentRow(node.data) ? ENVIRONMENT_ROW_HEIGHT : 0)
 }
 
 /** Place only newly imported Docker children. Never rearrange saved siblings. */

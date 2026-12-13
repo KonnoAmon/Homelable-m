@@ -12,6 +12,7 @@ from app.api.routes import (
     auth,
     canvas,
     designs,
+    docker,
     docsview,
     documents,
     edges,
@@ -107,6 +108,7 @@ app.include_router(media.router, prefix="/api/v1/media", tags=["media"])
 app.include_router(documents.router, prefix="/api/v1/documents", tags=["documents"])
 app.include_router(docsview.router, prefix="/api/v1/docsview", tags=["docsview"])
 app.include_router(git_sync.router, prefix="/api/v1/git-sync", tags=["git-sync"])
+app.include_router(docker.router, prefix="/api/v1/docker", tags=["docker"])
 
 
 @app.get("/api/v1/health")

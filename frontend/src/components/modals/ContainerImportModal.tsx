@@ -27,12 +27,17 @@ import {
 import { previewContainers, type PreviewRow } from '@/utils/containerPreview'
 import { readContainerFields } from '@/utils/containerFields'
 import { mergeContainers } from '@/utils/mergeContainers'
+import { DockerSourcePicker, type DockerSourceStatus } from './DockerSourcePicker'
+import { dockerSourcesAvailable, dockerSourcesDemo, fetchDockerManifest } from '@/api/dockerSources'
+import type { DockerSyncControl } from '@/hooks/useDockerSync'
 import sample from '@/data/containers.example.json?raw'
 import { toast } from 'sonner'
 
 interface ContainerImportModalProps {
   open: boolean
   onClose: () => void
+  /** Present only where read-only Docker sources are wired up. */
+  sync?: DockerSyncControl
 }
 
 type Copy = (typeof containerImportMessages)['en']
@@ -119,7 +124,7 @@ function fieldChanges(
   return changes
 }
 
-export function ContainerImportModal({ open, onClose }: ContainerImportModalProps) {
+export function ContainerImportModal({ open, onClose, sync }: ContainerImportModalProps) {
   const locale = useLocale()
   const t = containerImportMessages[locale]
   const nodes = useCanvasStore((state) => state.nodes)
@@ -135,10 +140,20 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
   const [reading, setReading] = useState(false)
   const [fileError, setFileError] = useState(false)
   const [importing, setImporting] = useState(false)
+  // Read-only source mode is separate from the editable JSON. A source is
+  // never treated as verified data until the user explicitly fetches it.
+  const [source, setSource] = useState('')
+  const [sourceManifest, setSourceManifest] = useState<ContainerManifest | null>(null)
+  const [sourceFetching, setSourceFetching] = useState(false)
+  const [sourceError, setSourceError] = useState(false)
+  const [syncChecked, setSyncChecked] = useState(false)
   const fileRequest = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const sourceRequest = useRef(0)
+  const sourceAbort = useRef<AbortController | null>(null)
 
   const selectedHost = hosts.find((host) => host.id === hostId)
+  const sourceMode = dockerSourcesAvailable && !!sync && source !== ''
   const nodeById = useMemo(() => {
     const map = new Map<string, Node<NodeData>>()
     for (const node of nodes) map.set(node.id, node)
@@ -147,8 +162,10 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
 
   useEffect(() => {
     return () => {
-      // Ignore a FileReader result that lands after the modal closes.
+      // Ignore a FileReader or source response that lands after unmount.
       fileRequest.current += 1
+      sourceRequest.current += 1
+      sourceAbort.current?.abort()
     }
   }, [])
 
@@ -161,10 +178,12 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
     }
   }, [text, t])
 
+  const activeManifest = sourceMode ? sourceManifest : parsed.manifest
+
   const preview = useMemo(() => {
-    if (!parsed.manifest || !selectedHost) return []
-    return previewContainers(parsed.manifest, selectedHost.id, nodes)
-  }, [parsed.manifest, selectedHost, nodes])
+    if (!activeManifest || !selectedHost) return []
+    return previewContainers(activeManifest, selectedHost.id, nodes)
+  }, [activeManifest, selectedHost, nodes])
 
   const groups = useMemo(() => {
     const next: Record<PreviewRow['kind'], PreviewRow[]> = {
@@ -177,18 +196,92 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
     return next
   }, [preview])
 
-  const containerCount = parsed.manifest?.containers.length ?? 0
+  const containerCount = activeManifest?.containers.length ?? 0
   const changes = groups.add.length + groups.update.length
   const conflicts = groups.conflict.length
-  const canConfirm =
-    !!selectedHost &&
-    !!parsed.manifest &&
-    containerCount > 0 &&
-    changes > 0 &&
-    conflicts === 0 &&
-    !reading &&
-    !fileError &&
-    !importing
+  let sourceStatus: DockerSourceStatus = 'idle'
+  if (sourceError) {
+    sourceStatus = 'offline'
+  } else if (sourceManifest) {
+    if (sourceManifest.containers.length === 0) sourceStatus = 'empty'
+    else if (conflicts > 0) sourceStatus = 'conflict'
+    else sourceStatus = 'ok'
+  }
+  const sourceSyncReady = sourceStatus === 'ok' && !!selectedHost && !sourceFetching
+  const canConfirm = sourceMode
+    ? !!selectedHost &&
+      !!sourceManifest &&
+      containerCount > 0 &&
+      conflicts === 0 &&
+      !sourceError &&
+      !sourceFetching &&
+      !importing &&
+      (syncChecked || changes > 0)
+    : !!selectedHost &&
+      !!parsed.manifest &&
+      containerCount > 0 &&
+      changes > 0 &&
+      conflicts === 0 &&
+      !reading &&
+      !fileError &&
+      !importing
+
+  const resetSourcePreview = () => {
+    // Any in-flight response now belongs to a host or source we left behind.
+    sourceRequest.current += 1
+    sourceAbort.current?.abort()
+    sourceAbort.current = null
+    setSourceManifest(null)
+    setSourceError(false)
+    setSourceFetching(false)
+  }
+
+  const handleHostChange = (nextHostId: string) => {
+    if (nextHostId === hostId) return
+    resetSourcePreview()
+    setHostId(nextHostId)
+    setSyncChecked(false)
+  }
+
+  const handleSourceChange = (nextSource: string) => {
+    if (nextSource === source) return
+    resetSourcePreview()
+    setSource(nextSource)
+    const activeTarget = sync?.target
+    const sameTarget =
+      !!activeTarget &&
+      !!nextSource &&
+      activeTarget.hostId === hostId &&
+      activeTarget.source === nextSource
+    setSyncChecked(sameTarget)
+  }
+
+  const handleFetchSource = async () => {
+    if (!source) return
+    const request = ++sourceRequest.current
+    sourceAbort.current?.abort()
+    const controller = new AbortController()
+    sourceAbort.current = controller
+    setSourceFetching(true)
+    setSourceError(false)
+    setSourceManifest(null)
+    setSyncChecked(false)
+    try {
+      const manifest = await fetchDockerManifest(source, controller.signal)
+      if (request !== sourceRequest.current) return
+      // A mismatched source tag would let a preview write under the wrong key.
+      if (manifest.source !== source) {
+        setSourceError(true)
+        return
+      }
+      setSourceManifest(manifest)
+    } catch {
+      if (request !== sourceRequest.current) return
+      setSourceError(true)
+    } finally {
+      if (request === sourceRequest.current) setSourceFetching(false)
+    }
+  }
 
   const cancelPendingRead = () => {
     fileRequest.current += 1
@@ -237,13 +330,23 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
   }
 
   const handleConfirm = () => {
-    if (!selectedHost || !parsed.manifest || !canConfirm) return
+    if (!selectedHost || !activeManifest || !canConfirm) return
     setImporting(true)
     try {
-      const result = mergeContainers(parsed.manifest, selectedHost.id, nodes, edges)
+      const result = mergeContainers(activeManifest, selectedHost.id, nodes, edges)
       if (result.added + result.updated > 0) {
         applyLayout(result.nodes, result.edges)
         toast.success(t.imported(result.added, result.updated))
+      }
+      if (sourceMode) {
+        const target = { hostId: selectedHost.id, source }
+        const activeTarget = sync?.target
+        const sameTarget =
+          !!activeTarget &&
+          activeTarget.hostId === target.hostId &&
+          activeTarget.source === target.source
+        if (syncChecked) sync?.start(target)
+        else if (sameTarget) sync?.stop()
       }
       onClose()
     } catch {
@@ -251,6 +354,65 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
       setImporting(false)
     }
   }
+
+  const previewSection =
+    activeManifest && selectedHost ? (
+      <section className="space-y-3" aria-label={t.preview}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">{t.preview}</span>
+          {activeManifest.source && (
+            <span>
+              {t.source}:{' '}
+              <span className="font-mono text-foreground">{activeManifest.source}</span>
+            </span>
+          )}
+          <span>
+            {t.summary(
+              groups.add.length,
+              groups.update.length,
+              groups.same.length,
+              groups.conflict.length,
+            )}
+          </span>
+        </div>
+
+        {GROUP_ORDER.map((kind) => {
+          const rows = groups[kind]
+          if (rows.length === 0) return null
+          const label = `${t.kinds[kind]} (${rows.length})`
+          return (
+            <section key={kind} className="space-y-1.5" aria-label={label}>
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-medium text-foreground">{t.kinds[kind]}</h3>
+                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {rows.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {rows.map((row, index) => (
+                  <PreviewCard
+                    key={`${row.item.id}-${row.reason}-${index}`}
+                    row={row}
+                    node={row.nodeId ? nodeById.get(row.nodeId) : undefined}
+                    t={t}
+                    locale={locale}
+                  />
+                ))}
+              </div>
+            </section>
+          )
+        })}
+
+        {conflicts > 0 ? (
+          <p className="flex items-start gap-1.5 text-[11px] text-destructive">
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+            {t.conflictHint}
+          </p>
+        ) : changes === 0 ? (
+          <p className="text-[11px] text-muted-foreground">{t.noChangesHint}</p>
+        ) : null}
+      </section>
+    ) : null
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
@@ -280,7 +442,7 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
               <select
                 id="container-import-host"
                 value={selectedHost?.id ?? ''}
-                onChange={(event) => setHostId(event.target.value)}
+                onChange={(event) => handleHostChange(event.target.value)}
                 aria-label={t.host}
                 className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
@@ -294,64 +456,100 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
             )}
           </div>
 
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Label htmlFor="container-import-json" className="text-xs text-muted-foreground">
-                {t.pasteLabel}
-              </Label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={handleFileChange}
-                  aria-label={t.chooseFile}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={13} /> {t.chooseFile}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs"
-                  onClick={handleLoadSample}
-                >
-                  <Sparkles size={13} /> {t.loadSample}
-                </Button>
-              </div>
-            </div>
-            <Textarea
-              id="container-import-json"
-              value={text}
-              onChange={handleTextChange}
-              rows={5}
-              spellCheck={false}
-              aria-label={t.pasteLabel}
-              aria-invalid={parsed.error || fileError ? true : undefined}
-              placeholder={t.pastePlaceholder}
-              className="min-h-[110px] resize-y border-border bg-background font-mono text-xs"
+          {sync && dockerSourcesAvailable && (
+            <DockerSourcePicker
+              source={source}
+              onSourceChange={handleSourceChange}
+              onFetch={() => void handleFetchSource()}
+              fetching={sourceFetching}
+              status={sourceStatus}
+              containerCount={containerCount}
+              conflictCount={conflicts}
+              syncChecked={syncChecked}
+              onSyncCheckedChange={setSyncChecked}
+              syncReady={sourceSyncReady}
+              demo={dockerSourcesDemo}
+              disabled={importing}
             />
-            {reading && (
-              <p role="status" className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Loader2 size={11} className="animate-spin" /> {t.reading}
-              </p>
-            )}
-            {fileError && (
-              <p role="alert" className="text-[11px] text-destructive">
-                {t.fileReadError}
-              </p>
-            )}
-          </div>
+          )}
 
-          {parsed.error ? (
+          {!sourceMode && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="container-import-json" className="text-xs text-muted-foreground">
+                  {t.pasteLabel}
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={handleFileChange}
+                    aria-label={t.chooseFile}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload size={13} /> {t.chooseFile}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs"
+                    onClick={handleLoadSample}
+                  >
+                    <Sparkles size={13} /> {t.loadSample}
+                  </Button>
+                </div>
+              </div>
+              <Textarea
+                id="container-import-json"
+                value={text}
+                onChange={handleTextChange}
+                rows={5}
+                spellCheck={false}
+                aria-label={t.pasteLabel}
+                aria-invalid={parsed.error || fileError ? true : undefined}
+                placeholder={t.pastePlaceholder}
+                className="min-h-[110px] resize-y border-border bg-background font-mono text-xs"
+              />
+              {reading && (
+                <p
+                  role="status"
+                  className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                >
+                  <Loader2 size={11} className="animate-spin" /> {t.reading}
+                </p>
+              )}
+              {fileError && (
+                <p role="alert" className="text-[11px] text-destructive">
+                  {t.fileReadError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {sourceMode ? (
+            sourceManifest && sourceManifest.containers.length > 0 ? (
+              hosts.length === 0 ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t.hostMissing}
+                </p>
+              ) : !selectedHost ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t.hostRequired}
+                </p>
+              ) : (
+                previewSection
+              )
+            ) : null
+          ) : parsed.error ? (
             <div
               role="alert"
               className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
@@ -382,61 +580,7 @@ export function ContainerImportModal({ open, onClose }: ContainerImportModalProp
               {t.hostRequired}
             </p>
           ) : (
-            <section className="space-y-3" aria-label={t.preview}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{t.preview}</span>
-                {parsed.manifest.source && (
-                  <span>
-                    {t.source}:{' '}
-                    <span className="font-mono text-foreground">{parsed.manifest.source}</span>
-                  </span>
-                )}
-                <span>
-                  {t.summary(
-                    groups.add.length,
-                    groups.update.length,
-                    groups.same.length,
-                    groups.conflict.length,
-                  )}
-                </span>
-              </div>
-
-              {GROUP_ORDER.map((kind) => {
-                const rows = groups[kind]
-                if (rows.length === 0) return null
-                const label = `${t.kinds[kind]} (${rows.length})`
-                return (
-                  <section key={kind} className="space-y-1.5" aria-label={label}>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-xs font-medium text-foreground">{t.kinds[kind]}</h3>
-                      <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                        {rows.length}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                      {rows.map((row, index) => (
-                        <PreviewCard
-                          key={`${row.item.id}-${row.reason}-${index}`}
-                          row={row}
-                          node={row.nodeId ? nodeById.get(row.nodeId) : undefined}
-                          t={t}
-                          locale={locale}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )
-              })}
-
-              {conflicts > 0 ? (
-                <p className="flex items-start gap-1.5 text-[11px] text-destructive">
-                  <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                  {t.conflictHint}
-                </p>
-              ) : changes === 0 ? (
-                <p className="text-[11px] text-muted-foreground">{t.noChangesHint}</p>
-              ) : null}
-            </section>
+            previewSection
           )}
         </div>
 

@@ -15,6 +15,8 @@ import { formatTimestamp } from '@/utils/timeFormat'
 import { ServiceModal } from '@/components/modals/ServiceModal'
 import { serviceToForm, type ServiceFormData, type ServiceSubmitData } from '@/utils/serviceForm'
 import { ServiceIcon } from '@/components/ui/ServiceIcon'
+import { DeviceEnvironment } from '@/components/panels/DeviceEnvironment'
+import { isEnvironmentProperty } from '@/utils/deviceEnvironment'
 import type { Node } from '@xyflow/react'
 
 interface DetailPanelProps {
@@ -99,6 +101,8 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
   const statusColor = STATUS_COLORS[data.status]
   const ipAddresses = data.ip ? splitIps(data.ip) : []
   const host = ipAddresses[0] ?? data.hostname
+  // Zones, groups and text draw no device: they have no environment to edit.
+  const showEnvironment = data.type !== 'group' && data.type !== 'groupRect' && data.type !== 'text'
 
   const handleDelete = () => {
     if (confirm(m.confirmDelete(data.label))) {
@@ -172,10 +176,13 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
 
   // --- Property handlers ---
   const properties: NodeProperty[] = data.properties ?? []
+  // Purpose and runtime are device facts with their own editor above. Keep them
+  // out of the generic list so they cannot be edited (or duplicated) there.
+  const visibleProperties = properties.filter((p) => !isEnvironmentProperty(p.key))
 
   const handleChangeProps = (next: NodeProperty[]) => {
     snapshotHistory()
-    updateNode(node.id, { properties: next })
+    updateNode(node.id, { properties: mergeVisibleProperties(properties, next) })
   }
 
   return (
@@ -290,9 +297,18 @@ export function DetailPanel({ onEdit, onOpenInventory, onOpenDocumentation }: De
         </div>
       </div>
 
+      {showEnvironment && (
+        <DeviceEnvironment
+          key={`env-${node.id}`}
+          data={data}
+          onSnapshot={snapshotHistory}
+          onUpdate={(patch) => updateNode(node.id, patch)}
+        />
+      )}
+
       {/* Properties section */}
       <PropertyList
-        properties={properties}
+        properties={visibleProperties}
         onChange={handleChangeProps}
         title={m.properties}
         emptyHint={m.noProperties}
@@ -660,6 +676,33 @@ function GroupDetailPanel({ node, nodes, onUngroup, onRemoveChild, onChangeDescr
 }
 
 // --- Helpers ---
+
+/**
+ * Rebuild the property array after an edit in the generic list. Reserved
+ * environment properties are not shown there, so they are copied through at
+ * their original positions; the edited rows fill the remaining slots in order.
+ * Extra rows (a newly added property) go after them. Any reserved key that
+ * still arrives from the list is ignored, so the hidden facts cannot be
+ * overwritten or duplicated through the generic editor.
+ */
+function mergeVisibleProperties(current: NodeProperty[], next: NodeProperty[]): NodeProperty[] {
+  const incoming = next.filter((p) => !isEnvironmentProperty(p.key))
+  const merged: NodeProperty[] = []
+  let cursor = 0
+  for (const prop of current) {
+    if (isEnvironmentProperty(prop.key)) {
+      merged.push(prop)
+      continue
+    }
+    const replacement = incoming[cursor]
+    if (replacement) {
+      merged.push(replacement)
+      cursor += 1
+    }
+  }
+  merged.push(...incoming.slice(cursor))
+  return merged
+}
 
 function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (

@@ -11,7 +11,9 @@ import { maskIp, splitIps } from '@/utils/maskIp'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEMES } from '@/utils/themes'
 import { BaseNode } from './BaseNode'
+import { EnvironmentSummary } from './EnvironmentSummary'
 import { SideHandles } from './SideHandles'
+import { isEnvironmentProperty } from '@/utils/deviceEnvironment'
 import { useLocale } from '@/lib/locale'
 import { nodeStatusLabel } from '@/i18n/nodeTypes'
 
@@ -39,6 +41,9 @@ export function ProxmoxGroupNode(props: NodeProps<Node<NodeData>>) {
   const isOnline = data.status === 'online'
   const glow = colors.border
   const resolvedIcon = resolveNodeIcon(Layers, data.custom_icon)
+  // Reserved environment facts are rendered once in EnvironmentSummary, not as
+  // ordinary properties — even when an older save left `visible` set.
+  const visibleProperties = data.properties?.filter((p) => p.visible && !isEnvironmentProperty(p.key)) ?? []
 
   return (
     <>
@@ -108,7 +113,7 @@ export function ProxmoxGroupNode(props: NodeProps<Node<NodeData>>) {
         </div>
 
         {/* Properties */}
-        {data.properties?.filter((p) => p.visible).map((prop, i, arr) => {
+        {visibleProperties.map((prop, i, arr) => {
           const Icon = resolvePropertyIcon(prop.icon)
           const hasValue = Boolean(prop.value.trim())
           return (
@@ -133,6 +138,9 @@ export function ProxmoxGroupNode(props: NodeProps<Node<NodeData>>) {
 
         {/* Inner area — React Flow places children here */}
         <div className="flex-1 relative" />
+
+        {/* Uses the container's bottom padding instead of pushing guests down. */}
+        <EnvironmentSummary data={data} color={theme.colors.nodeSubtextColor} compact />
       </div>
 
       <SideHandles

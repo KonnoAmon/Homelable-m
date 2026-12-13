@@ -252,6 +252,12 @@ class Settings(BaseSettings):
     git_sync_author_name: str = "Homelable"
     git_sync_author_email: str = "homelable@localhost"
 
+    # Read-only Docker data sources, as a JSON object mapping a source key to a
+    # Docker Engine API base URL (DOCKER_SOURCES, e.g.
+    # {"lab": "http://docker-proxy:2375/v1.47"}). Admin-config only: env/.env.
+    # The API lists the configured keys but never the URLs. Empty = feature off.
+    docker_sources: dict[str, str] = {}
+
     # Proxmox VE import.
     # Token = a real credential → env/.env ONLY, never persisted by the app to
     # scan_config.json and never returned by the API. token_id is

@@ -13,7 +13,9 @@ import { useCanvasStore, serviceStatusKey } from '@/stores/canvasStore'
 import { maskIp, primaryIp, splitIps } from '@/utils/maskIp'
 import { sideHandleCount } from '@/utils/handleUtils'
 import { SideHandles } from './SideHandles'
+import { EnvironmentSummary } from './EnvironmentSummary'
 import { getServiceUrl } from '@/utils/serviceUrl'
+import { isEnvironmentProperty, selectedEnvironmentFields } from '@/utils/deviceEnvironment'
 import { useLocale } from '@/lib/locale'
 import { canvasExtrasMessages } from '@/i18n/canvasExtras'
 import { nodeStatusLabel } from '@/i18n/nodeTypes'
@@ -52,10 +54,18 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
   const showServices = data.custom_colors?.show_services === true
   const serviceHost = data.ip ? primaryIp(data.ip) : data.hostname
 
-  // Properties: prefer new system; fall back to legacy hardware fields for unmigrated nodes
-  const visibleProperties = data.properties?.filter((p) => p.visible) ?? null
+  // Properties: prefer new system; fall back to legacy hardware fields for unmigrated nodes.
+  // The two reserved environment facts belong in EnvironmentSummary, never in the
+  // ordinary property list, even if an older save marked them visible.
+  const visibleProperties = data.properties?.filter((p) => p.visible && !isEnvironmentProperty(p.key)) ?? null
   const showLegacyHardware = !data.properties && data.show_hardware &&
     (data.cpu_count != null || data.cpu_model || data.ram_gb != null || data.disk_gb != null)
+  const environmentFieldsOnCard = new Set(selectedEnvironmentFields(data))
+  // If a hardware fact is in the environment summary, the legacy fallback leaves
+  // its row out. The two views never repeat the same fact.
+  const showLegacyCpu = (data.cpu_model || data.cpu_count != null) && !environmentFieldsOnCard.has('cpu')
+  const showLegacyRam = data.ram_gb != null && !environmentFieldsOnCard.has('ram')
+  const showLegacyDisk = data.disk_gb != null && !environmentFieldsOnCard.has('disk')
 
   // Resolved per-side connection-point counts (missing field → side default).
   const topCount = sideHandleCount(data, 'top')
@@ -144,6 +154,12 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
           ))}
         </div>
       </div>
+
+      <EnvironmentSummary
+        data={data}
+        color={theme.colors.nodeSubtextColor}
+        dividerColor={`${colors.border}44`}
+      />
 
       {/* Properties section (new system) */}
       {visibleProperties && visibleProperties.length > 0 && (
@@ -242,11 +258,11 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
       )}
 
       {/* Legacy hardware section — fallback for nodes not yet migrated */}
-      {showLegacyHardware && (
+      {showLegacyHardware && (showLegacyCpu || showLegacyRam || showLegacyDisk) && (
         <>
           <div style={{ height: 1, background: `${colors.border}44`, margin: '0 8px' }} />
           <div className="flex flex-col gap-1 px-2.5 py-1.5">
-            {(data.cpu_model || data.cpu_count != null) && (
+            {showLegacyCpu && (
               <div className="flex items-center gap-1 font-mono text-[10px]" style={{ color: theme.colors.nodeSubtextColor }}>
                 <Cpu size={9} className="shrink-0" />
                 {data.cpu_model && (
@@ -257,15 +273,15 @@ export function BaseNode({ id, data, selected, icon: typeIcon, width, height }: 
                 )}
               </div>
             )}
-            {(data.ram_gb != null || data.disk_gb != null) && (
+            {(showLegacyRam || showLegacyDisk) && (
               <div className="flex items-center gap-2 font-mono text-[10px]" style={{ color: theme.colors.nodeSubtextColor }}>
-                {data.ram_gb != null && (
+                {showLegacyRam && data.ram_gb != null && (
                   <span className="flex items-center gap-0.5">
                     <MemoryStick size={9} className="shrink-0" />
                     {formatStorage(data.ram_gb)}
                   </span>
                 )}
-                {data.disk_gb != null && (
+                {showLegacyDisk && data.disk_gb != null && (
                   <span className="flex items-center gap-0.5">
                     <HardDrive size={9} className="shrink-0" />
                     {formatStorage(data.disk_gb)}

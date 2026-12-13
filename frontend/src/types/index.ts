@@ -119,6 +119,13 @@ export interface NodeProperty {
 }
 
 /**
+ * A device fact a node may show in its compact environment summary: the OS and
+ * hardware read from the device facts, or the deployment purpose / runtime
+ * stored as hidden reserved properties.
+ */
+export type EnvironmentField = 'os' | 'cpu' | 'ram' | 'disk' | 'runtime' | 'purpose'
+
+/**
  * A Device Inventory row, as `/scan/pending` returns it.
  *
  * The inventory row — not the canvas node — owns what a device *is*: its
@@ -238,6 +245,12 @@ export interface NodeData extends Record<string, unknown> {
     background?: string
     icon?: string
     show_services?: boolean
+    /**
+     * Environment facts this node shows in its one-line summary. Per node, not
+     * per device: the same device on another canvas keeps its own selection.
+     * Unset means no summary line.
+     */
+    environment_fields?: EnvironmentField[]
     // Group rectangle extras (type === 'groupRect')
     text_color?: string
     text_position?: TextPosition
